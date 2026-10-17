@@ -12,6 +12,7 @@
 
 #include "cmd_phy.h"
 void register_fm_cmd(void);
+void register_ntsc_cmd(void);
 #include "esp_phy_cert_test.h"
 #if CONFIG_COMMANDS_ENABLE_BLE_DTM_TEST
 #include "cmd_ble_dtm.h"
@@ -41,6 +42,7 @@ void app_main(void)
 #if CONFIG_ESP_PHY_ENABLE_CERT_TEST
     register_phy_cmd();
     register_fm_cmd();
+    register_ntsc_cmd();
 
     /* rftest.a requirements */
 #if CONFIG_SOC_WIFI_SUPPORTED

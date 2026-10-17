@@ -1,54 +1,47 @@
-// NTSC-M composite generator at 4x the colour subcarrier (14.318 MS/s), 910 samples a line, 525 lines.
-// Each sample becomes one word for the PHY tone NCO. Shared by the firmware and a host test.
+// NTSC-M composite generator on the transmit loop's own store schedule (see ntsc_sched.h).
+// Each half line is 456 values for the tone NCO, packed 3 per word, evaluated at the time each store really happens.
 #pragma once
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ntsc_sched.h"
 
-#define NT_LINE 910
-#define NT_HALF 455
-#define NT_FRAME_SAMPLES (525 * NT_LINE)
-#define NT_ACTIVE_START 135 // 9.4 us after the sync's leading edge
-#define NT_ACTIVE_W 754     // 52.6 us
-#define NT_FIRST_LINE 10    // first line with an hsync
+#define NT_LINE_C (2 * NT_HL)          // CPU cycles per line
+#define NT_LINE_US 63.5556f
+#define NT_SUB_PER_LINE 227.5f         // subcarrier cycles per line
+#define NT_FIRST_LINE 10               // first line with an hsync
 #define NT_FIRST_ACTIVE 21
-#define NT_FIELD_LINES 253  // lines with an hsync per field, line 10 to 262
+#define NT_FIELD_LINES 253             // lines with an hsync per field, line 10 to 262
+#define NT_HALVES 1050
 
 enum { NT_BLANK, NT_BARS, NT_RAMP, NT_WINDOW, NT_GREY, NT_NTYPES };
 
 typedef struct {
-    float base;    // word for blanking level
+    float base;    // word for blanking level (12-bit NCO word, signed offset from the carrier)
     float wpi;     // words per IRE
     float burst;   // burst amplitude, IRE peak (20 nominal)
     float sat;     // chroma gain
     int mono;      // 1: no burst, no chroma
     int vstep[2];  // test pattern section lengths in lines: bars, ramp
     int pattern;   // NT_BARS: bars, ramp, window; otherwise that type on every active line
+    int dither;    // first order error feedback when dropping the two low bits
 } nt_cfg_t;
 
-static const int8_t NT_SIN[4] = {0, 1, 0, -1};
-static const int8_t NT_COS[4] = {1, 0, -1, 0};
-
-static inline uint32_t nt_word(const nt_cfg_t *c, float ire)
-{
-    return (uint32_t)(int)lrintf(c->base + ire * c->wpi) & 0xfff;
-}
-
-// Composite luma and chroma of a picture column 0..NT_ACTIVE_W-1, as fractions of full scale.
+// Luma and chroma of a picture column x in 0..753 as fractions of full scale.
 static inline void nt_pixel(int type, int x, float *y, float *u, float *v)
 {
     static const float bars[8][3] = {{.75f, .75f, .75f}, {.75f, .75f, 0}, {0, .75f, .75f}, {0, .75f, 0},
                                      {.75f, 0, .75f},    {.75f, 0, 0},    {0, 0, .75f},    {0, 0, 0}};
     float r = 0, g = 0, b = 0;
     if (type == NT_BARS) {
-        int k = x * 8 / NT_ACTIVE_W;
+        int k = x * 8 / 754;
         r = bars[k][0]; g = bars[k][1]; b = bars[k][2];
     } else if (type == NT_RAMP) {
-        r = g = b = x / (float)(NT_ACTIVE_W - 1);
+        r = g = b = x / 753.0f;
     } else if (type == NT_WINDOW) {
-        float l = (x > NT_ACTIVE_W / 4 && x < NT_ACTIVE_W * 3 / 4) ? 1.0f : 0.5f;
-        if (x < 6 || x > NT_ACTIVE_W - 7) l = 0;
+        float l = (x > 754 / 4 && x < 754 * 3 / 4) ? 1.0f : 0.5f;
+        if (x < 6 || x > 754 - 7) l = 0;
         r = g = b = l;
     } else if (type == NT_GREY) {
         r = g = b = 0.5f;
@@ -59,49 +52,64 @@ static inline void nt_pixel(int type, int x, float *y, float *u, float *v)
     *v = 0.877f * (r - yy);
 }
 
-// One regular line: sample 0 is the sync's leading edge; ph is the absolute sample index mod 4 there.
-static void nt_build_line(uint32_t *out, int type, int ph, const nt_cfg_t *c)
+// Video level in IRE at line time tc (CPU cycles after the sync's leading edge); th is the subcarrier phase at that instant.
+static float nt_level(int type, float tc, float th, const nt_cfg_t *c)
 {
-    for (int n = 0; n < NT_LINE; n++) {
-        float ire = 0;
-        int m = (ph + n) & 3;
-        if (n < 67) {
-            ire = n == 0 ? -20 : -40;
-        } else if (n == 67) {
-            ire = -20;
-        } else if (!c->mono && n >= 76 && n < 112) {
-            float env = (n < 80 || n >= 108) ? 0.5f : 1.0f;
-            ire = -c->burst * env * NT_SIN[m]; // burst is -sin, 180 degrees from the U axis
-        } else if (n >= NT_ACTIVE_START && n < NT_ACTIVE_START + NT_ACTIVE_W && type != NT_BLANK) {
-            float y, u, v;
-            nt_pixel(type, n - NT_ACTIVE_START, &y, &u, &v);
-            ire = 7.5f + 92.5f * y;
-            if (!c->mono) ire += 92.5f * c->sat * (u * NT_SIN[m] + v * NT_COS[m]);
+    float us = tc * (NT_LINE_US / NT_LINE_C);
+    if (us < 4.7f) return -40;
+    if (!c->mono && us >= 5.3f && us < 7.82f) {
+        float env = (us < 5.58f || us >= 7.54f) ? 0.5f : 1.0f;
+        return -c->burst * env * sinf(th);
+    }
+    if (us >= 9.43f && us < 9.43f + 52.65f && type != NT_BLANK) {
+        float y, u, v;
+        nt_pixel(type, (int)((us - 9.43f) * (754 / 52.65f)), &y, &u, &v);
+        float ire = 7.5f + 92.5f * y;
+        if (!c->mono) ire += 92.5f * c->sat * (u * sinf(th) + v * cosf(th));
+        return ire;
+    }
+    return 0;
+}
+
+// Subcarrier phase at the start of half line h, in turns.
+static inline float nt_phase0(int h) { return (float)((3 * h) & 3) * 0.25f; }
+
+// Fill one half line table. kind: 0 line first half, 1 line second half, 2 equalizing, 3 broad.
+static void nt_build_half(uint32_t *out, int type, int kind, int h, const nt_cfg_t *c)
+{
+    float err = 0;
+    for (int w = 0; w < NT_WORDS; w++) {
+        uint32_t packed = 0;
+        for (int s = 0; s < 3; s++) {
+            int k = w * 3 + s;
+            float acc = 0;
+            for (int j = 0; j < 4; j++) {
+                float t = NT_OFF[k] + (NT_OFF[k + 1] - NT_OFF[k]) * (j + 0.5f) / 4;
+                float ire;
+                if (kind >= 2) {
+                    ire = t < (kind == 3 ? 27.1f : 2.3f) * (NT_HL / (NT_LINE_US / 2)) ? -40 : 0;
+                } else {
+                    float tc = t + (kind ? NT_HL : 0);
+                    float th = 6.2831853f * (nt_phase0(h) + NT_SUB_PER_LINE * tc / NT_LINE_C - (kind ? NT_SUB_PER_LINE * 0.5f : 0));
+                    ire = nt_level(type, tc, th, c);
+                }
+                acc += ire;
+            }
+            float v = (c->base + acc / 4 * c->wpi) * 0.25f;
+            int q;
+            if (c->dither) { float vv = v + err; q = (int)lrintf(vv); err = vv - q; }
+            else q = (int)lrintf(v);
+            packed |= ((uint32_t)q & 0x3ff) << (10 * s);
         }
-        out[n] = nt_word(c, ire);
+        out[w] = packed;
     }
 }
 
-// Equalizing (2.3 us) or broad (27.1 us) pulse in the first 33 or 388 samples of a half line.
-static void nt_build_vatom(uint32_t *out, int broad, const nt_cfg_t *c)
-{
-    int w = broad ? 388 : 33;
-    for (int n = 0; n < NT_HALF; n++) out[n] = nt_word(c, n < w ? -40 : 0);
-}
-
 typedef struct {
-    const uint32_t *w;
-    uint16_t n;
-    uint32_t start; // sample index in the frame
-} nt_chunk_t;
-
-#define NT_MAX_CHUNKS 600
-
-typedef struct {
-    uint32_t *line[NT_NTYPES][4];
+    uint32_t *tab[NT_NTYPES][2][4];  // [type][half of line][start half line mod 4]
     uint32_t *eq, *broad;
-    nt_chunk_t chunks[NT_MAX_CHUNKS];
-    int nchunks;
+    const uint32_t *list[NT_HALVES + 1];
+    int n;
 } nt_frame_t;
 
 static inline int nt_line_type(int ln, const nt_cfg_t *c)
@@ -114,42 +122,38 @@ static inline int nt_line_type(int ln, const nt_cfg_t *c)
     return NT_WINDOW;
 }
 
-static const uint32_t *nt_get_line(nt_frame_t *f, int type, uint32_t start, const nt_cfg_t *c)
+static const uint32_t *nt_get(nt_frame_t *f, int type, int half, int h, const nt_cfg_t *c)
 {
-    int ph = start & 3;
-    if (!f->line[type][ph]) {
-        f->line[type][ph] = (uint32_t *)malloc(NT_LINE * 4);
-        nt_build_line(f->line[type][ph], type, ph, c);
+    uint32_t **p = &f->tab[type][half][h & 3];
+    if (!*p) {
+        *p = (uint32_t *)malloc(NT_WORDS * 4);
+        nt_build_half(*p, type, half, h, c);
     }
-    return f->line[type][ph];
+    return *p;
 }
 
-static void nt_add(nt_frame_t *f, const uint32_t *w, int n, uint32_t start)
-{
-    f->chunks[f->nchunks].w = w;
-    f->chunks[f->nchunks].n = (uint16_t)n;
-    f->chunks[f->nchunks].start = start;
-    f->nchunks++;
-}
+static void nt_add(nt_frame_t *f, const uint32_t *t) { f->list[f->n++] = t; }
 
 // Field 1 begins on a line boundary, field 2 half a line after the 262nd line.
 static void nt_build_frame(nt_frame_t *f, const nt_cfg_t *c)
 {
     for (int t = 0; t < NT_NTYPES; t++)
-        for (int p = 0; p < 4; p++) { free(f->line[t][p]); f->line[t][p] = NULL; }
+        for (int hf = 0; hf < 2; hf++)
+            for (int p = 0; p < 4; p++) { free(f->tab[t][hf][p]); f->tab[t][hf][p] = NULL; }
     free(f->eq); free(f->broad);
-    f->eq = (uint32_t *)malloc(NT_HALF * 4);
-    f->broad = (uint32_t *)malloc(NT_HALF * 4);
-    nt_build_vatom(f->eq, 0, c);
-    nt_build_vatom(f->broad, 1, c);
-    f->nchunks = 0;
+    f->eq = (uint32_t *)malloc(NT_WORDS * 4);
+    f->broad = (uint32_t *)malloc(NT_WORDS * 4);
+    nt_build_half(f->eq, 0, 2, 0, c);
+    nt_build_half(f->broad, 0, 3, 0, c);
+    f->n = 0;
     for (int fld = 0; fld < 2; fld++) {
-        uint32_t s = fld ? 262 * NT_LINE + NT_HALF : 0;
-        for (int i = 0; i < 18; i++, s += NT_HALF) nt_add(f, (i >= 6 && i < 12) ? f->broad : f->eq, NT_HALF, s);
-        for (int j = 0; j < NT_FIELD_LINES; j++, s += NT_LINE) {
-            int ln = NT_FIRST_LINE + j;
-            nt_add(f, nt_get_line(f, nt_line_type(ln, c), s, c), NT_LINE, s);
+        for (int i = 0; i < 18; i++) nt_add(f, (i >= 6 && i < 12) ? f->broad : f->eq);
+        for (int j = 0; j < NT_FIELD_LINES; j++) {
+            int ln = NT_FIRST_LINE + j, h = f->n, ty = nt_line_type(ln, c);
+            nt_add(f, nt_get(f, ty, 0, h, c));
+            nt_add(f, nt_get(f, ty, 1, h + 1, c));
         }
-        nt_add(f, nt_get_line(f, NT_BLANK, s, c), NT_HALF, s);
+        nt_add(f, nt_get(f, NT_BLANK, 0, f->n, c));
     }
+    f->list[f->n] = f->list[0]; // sentinel, never read
 }
