@@ -9,7 +9,7 @@ n = int(sys.argv[6]) if len(sys.argv) > 6 else 1000000
 tx = serial.Serial("/dev/cu.usbmodem11201", 115200, timeout=0.2)
 def txc(c, wait=0.15):
     tx.write(c.encode() + b"\r\n"); time.sleep(wait); return tx.read(4096).decode(errors="replace")
-p4 = iqcap.open_console(iqcap.find_port(None))
+p4 = iqcap.open_console(iqcap.find_port("/dev/cu.usbmodemE8F60AE52E3D1"))
 iqcap.run(p4, "", 3)
 prev = iqcap.run(p4, "channel", 3).strip().splitlines()[-2:]
 try:
