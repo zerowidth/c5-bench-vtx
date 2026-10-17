@@ -1,5 +1,6 @@
 set(srcs "cert_test.c"
-         "cmd_phy.c")
+         "cmd_phy.c"
+         "cmd_fm.c")
 if(CONFIG_COMMANDS_ENABLE_BLE_DTM_TEST)
 list(APPEND srcs "cmd_ble_dtm.c")
 endif()
