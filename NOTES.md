@@ -22,3 +22,25 @@ The first sweep was misleading: `iq start` re-settles the receiver gain on the t
 Gain 46, peak power in dB (abs) vs backoff (0.25 dB units): 0: 72.7, 16: 68.7, 32: 65.7, 48: 62.0, 64: 55.2, 80: 44.0. Backoff 96 to 400 all give about 83 dB, higher than backoff 0, so values above ~88 fall outside the calibrated range and give a strong tone instead of a weak one. Use 0..80 (0-20 dB down).
 
 Step 0 to 64 mid-capture: envelope settles within ~1 ms (disturbance from 12.5 to 13.4 ms into the capture), amplitude 4.2 to 2.2. Host-to-air delay is not measurable this way.
+
+## NTSC colour transmit (main/cmd_ntsc.c, main/ntsc_gen.h, main/ntsc_tx.S, tools/gen_ntsc_tx.py)
+
+Result: the P4's own decoder locks to the test C5 and renders colour bars in colour (burst 5.5k to 6.7k against the 700 threshold, 231 of 262 hsyncs a field, vsync found), continuously for 18 s with 6-frame bursts and for 12 s gapless.
+
+Store timing (`sbench`, `lbench` history in git): a store to 0x600a041c takes 15 cycles and the next store waits for it, so one register at a time (the 10-bit word, freq bits 11:2) gives at most 16 MS/s. An A+F pair is 30 cycles. A load from SRAM issued after a store waits for the store to finish and costs about 6 more cycles, but extra loads in the same batch cost about 0.2 each (8 loads right after a store: 28 cycles). Nops after a store are hidden behind it.
+
+Loop design: 3 samples packed per word (10 bits each), 8 words loaded per group, 24 stores per group at 16 to 17 cycle spacing, then the load stall interval (about 28 cycles). Average 16.7 cycles a sample, about 14.3 MS/s. `tools/gen_ntsc_tx.py` writes the unrolled assembly (19 groups, 456 samples, one half line) and `ntsc_sched.h` with the CPU cycle offset of every store. The encoder evaluates the composite (sync, burst, chroma) averaged over each sample's actual hold interval, so the uneven spacing does not distort the 3.58 MHz chroma. Timing is quantised (about 3 cycles, adding a nop in some places changes nothing and in others adds 3), so the half line length is calibrated by measurement: 7626.69 cycles over real frames, 8,008,030 cycles a frame (29.97 Hz), line 63.55 us.
+
+Quantisation drops the 2 low freq bits, so there are about 49 levels from sync tip to white at 1.4 words per IRE. `dither=1` (error feedback) smooths the ramp but adds noise on the receiver (more clicks, higher sync tip noise); `dither=0` gives steps in the ramp and cleaner bars.
+
+Colour needs `hue` 35 degrees on this chain (burst at -sin, picture chroma rotated), set as the default. Burst amplitude at the receiver is about 12 IRE for 20 sent (FM bandwidth, hold and demod filtering), burst frequency within about 0.5 kHz of nominal in the P4's time base.
+
+Commands (console, `. ~/.espressif/tools/activate_idf_v6.1.sh`, app partition flash only): `wifiscwout -e 1 -c 165 -p 40` first, then `ntx <ms> [base wpi pattern burst sat mono dither hue amp_end seg ramp_frames gapless]`. The first `ntx` with new arguments builds the tables (about 1 s); later ones with the same arguments start at once, so prime it before capturing. `ntanim <ms> [frames]` loops a coloured block moving across a grey band from SRAM tables (24 frames fits, about 44 KB heap left). `ntcal` times the player.
+
+Interrupts and watchdogs: the player runs with interrupts off. The interrupt watchdog (300 ms) is now disabled in sdkconfig.defaults, and the task watchdog was already off, so `ntx ... gapless=1` plays one continuous call (a pass counter in the player loops the frame list); 12 s ran with no hiccup. Without it, bursts of 6 frames (200 ms) with a 300 us gap also hold the P4 lock.
+
+Power during video: the tone amplitude is bits 17:10 of 0x600a041c (216 at backoff 0 down to 136 at backoff 80, 0 beyond 120). Passing a different amplitude per `nt_play` call (every `seg` half lines) ramps power with the video running; the I/Q envelope followed the ramp in steps of 3.3 ms, though over 40 amplitude units it moved only about 10 dB at the receiver. The P4 decoder lost sync at the bottom of a fast ramp since its gain follows slowly.
+
+PSRAM: the test XIAO ESP32-C5 reports no embedded PSRAM (esptool flash-id shows 8 MB flash only), so a PSRAM loop was not possible. Frames come from SRAM tables (about 150 KB free), so a loop needs the picture built from a small set of reusable half-line tables; reading a full-rate waveform from PSRAM or flash would stall the cache far longer than the 28-cycle load window allows.
+
+Open: vertical position of the picture wanders a little between grabs with burst gaps (not seen gapless in a short check), the decoder reports many broad pulses "outside the vsync window", and sync/burst SNR is limited by receiver noise at this level (clicks), not checked with an antenna.
