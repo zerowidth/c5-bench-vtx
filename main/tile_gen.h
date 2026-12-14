@@ -1,14 +1,15 @@
 // Tile scene for tl_play (tile_tx.S): every 24-sample group of a half line comes from a family of 32 phase variants.
 // Picture tiles are shared by any group and use the variant nearest the group's subcarrier phase (within 5.6 degrees);
 // the sync and burst tiles are only used at their own group and hold the exact phase for each of the four half-line classes.
+// The last group of a half holds its last sample longer, so every family also has exact variants for it.
 #pragma once
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define TL_Q 32           // phase variants per family
-#define TL_FAM_WORDS (TL_Q * 8)
+#define TL_Q 32           // phase variants per family, then one exact variant per phase class for the last group
+#define TL_FAM_WORDS ((TL_Q + 4) * 8)
 #define TL_TILES 31       // picture tiles a line: first half groups 6..18, second half groups 0..17
 #define TL_LINE_US 63.5556f
 #define TL_NG 19
@@ -38,7 +39,7 @@ static inline int tl_bucket(int c, int g) { return (int)lrintf(tl_phase(c, g) * 
 static void tl_init_off(void)
 {
     for (int c = 0; c < 4; c++)
-        for (int g = 0; g < 32; g++) tl_off[c][g] = g < TL_NG ? tl_bucket(c, g) * 32 : 0;
+        for (int g = 0; g < 32; g++) tl_off[c][g] = g == TL_NG - 1 ? (TL_Q + c) * 32 : g < TL_NG ? tl_bucket(c, g) * 32 : 0;
 }
 
 // What a tile shows, as a function of its position u in 0..24 (one unit a sample, about one pixel).
@@ -113,11 +114,15 @@ static void tl_variant(uint32_t *out, const tl_tile_t *t, int sync_kind, int g, 
 static void tl_fam_pic(uint32_t *fam, const tl_tile_t *t)
 {
     for (int q = 0; q < TL_Q; q++) tl_variant(fam + 8 * q, t, -1, 6, (float)q / TL_Q);
+    for (int c = 0; c < 4; c++) tl_variant(fam + 8 * (TL_Q + c), t, -1, TL_NG - 1, tl_phase(c, TL_NG - 1));
 }
 
 // A sync-region family for group g only, exact for each phase class.
 static void tl_fam_sync(uint32_t *fam, int kind, int g)
 {
     for (int q = 0; q < TL_Q; q++) tl_variant(fam + 8 * q, NULL, kind, g, (float)q / TL_Q);
-    for (int c = 0; c < 4; c++) tl_variant(fam + 8 * tl_bucket(c, g), NULL, kind, g, tl_phase(c, g));
+    for (int c = 0; c < 4; c++) {
+        tl_variant(fam + 8 * tl_bucket(c, g), NULL, kind, g, tl_phase(c, g));
+        tl_variant(fam + 8 * (TL_Q + c), NULL, kind, TL_NG - 1, tl_phase(c, TL_NG - 1));
+    }
 }

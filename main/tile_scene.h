@@ -107,7 +107,7 @@ static int sc_build(sc_t *s)
     for (int k = 0; k < 2; k++) s->blank_line.h[k][TL_NG - 1] = s->blank;
     for (int i = 0; i < TL_TILES; i++) sc_set(&s->blank_line, i, s->blank);
     sc_line(s, &s->bars, s->bar[BAR_K]);
-    for (int i = 0; i < 28; i++) sc_set(&s->bars, i, s->bar[i / 4]);
+    for (int i = 0; i < 28; i++) sc_set(&s->bars, i + 1, s->bar[i / 4]);  // bar edges on the half-line join
     sc_line(s, &s->sep, s->grey);
     sc_line(s, &s->lane_bg, s->grey);
     sc_line(s, &s->ctr_bg, s->grey);
