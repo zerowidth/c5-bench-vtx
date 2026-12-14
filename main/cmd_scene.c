@@ -141,7 +141,7 @@ static int play(int f0, int nf, bool stop_on_input, int *late, uint32_t *work)
         TONE_A = blank;
         if (stop_on_input && usb_serial_jtag_ll_rxfifo_data_available() && take_input()) { i++; break; }
         sc_frame(&scene, f0 + i + 1);
-        if (marks) send_mark(f0 + i + 1);
+        if (marks) send_mark((f0 + i + 1) % 1000);
         uint32_t w = esp_cpu_get_cycle_count() - sync;
         if (w > *work) *work = w;
     }

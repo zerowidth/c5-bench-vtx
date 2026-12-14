@@ -8,7 +8,8 @@ import argparse, subprocess, threading, time
 import numpy as np
 
 # Scene geometry, from main/tile_scene.h and the timing model in main/tile_gen.h.
-LINES, Y_CNT0, Y_CNT1, CNT_H, CNT_TILE, CNT_BITS, TILES = 240, 40, 232, 8, 7, 16, 31
+LINES, Y_CNT0, Y_CNT1, CNT_H, TILES = 240, 40, 232, 8, 31
+Y_BLK, BLK_H, BLK_PITCH, BLK_TILE = 129, 10, 12, 9
 BANDS = [(0, 40), (48, 126), (166, 200), (200, 232)]  # row bands checked for the tear bar
 HL, DW = 7626.06, 46.3
 GLEN = (HL - DW) / 19
@@ -25,14 +26,18 @@ def row_y(line, h):
     return int((line + 0.5) / LINES * h)
 
 
-def read_counter(img, y0):
+def read_digit(img, y0, y1):
+    """The lit square in a row of ten, or None if no square stands out."""
     h, w = img.shape
-    rows = img[row_y(y0 + 2, h):row_y(y0 + CNT_H - 2, h) + 1]
-    cell = lambda i: rows[:, tile_x(i, w) - 3:tile_x(i, w) + 4].mean()
-    v = np.array([cell(CNT_TILE + k) for k in range(CNT_BITS)])
-    grey = cell(CNT_TILE - 2)  # the strip's mid-grey background sits between a 0 (black) and a 1 (white)
-    if np.abs(v - grey).min() < 20: return None
-    return int("".join("1" if x > grey else "0" for x in v), 2)
+    rows = img[row_y(y0, h):row_y(y1 - 1, h) + 1]
+    v = np.array([rows[:, tile_x(BLK_TILE + i, w) - 3:tile_x(BLK_TILE + i, w) + 4].mean() for i in range(10)])
+    o = np.sort(v)
+    return int(np.argmax(v)) if o[-1] - o[-2] > 40 else None
+
+
+def read_counter(img):
+    d = [read_digit(img, Y_BLK + k * BLK_PITCH + 2, Y_BLK + k * BLK_PITCH + BLK_H - 2) for k in range(3)]
+    return None if None in d else 100 * d[0] + 10 * d[1] + d[2]
 
 
 def bar_tiles(img):
@@ -47,11 +52,12 @@ def bar_tiles(img):
 
 
 def analyse(img):
-    top, bot = read_counter(img, Y_CNT0), read_counter(img, Y_CNT1)
+    n = read_counter(img)
+    top, bot = read_digit(img, Y_CNT0 + 2, Y_CNT0 + CNT_H - 2), read_digit(img, Y_CNT1 + 2, Y_CNT1 + CNT_H - 2)
     tiles = bar_tiles(img)
-    want = None if top is None else top % TILES
-    torn = top != bot or (want is not None and any(t != want for t in tiles if t != TILES - 1))
-    return top, bot, tiles, torn
+    want = None if n is None else n % TILES
+    torn = n is None or top != n % 10 or bot != n % 10 or any(t != want for t in tiles if t != TILES - 1)
+    return n, top, bot, tiles, torn
 
 
 def frames_live(device, seconds, size=(720, 480)):
@@ -95,19 +101,25 @@ def main():
         src = frames_live(a.video, a.seconds)
     got = []
     for t, img in src:
-        top, bot, tiles, torn = analyse(img)
-        got.append((t, top, bot, torn))
-        print("%s top %5s bottom %5s bar %s%s" % ("%.3f" % t if t else "-", top, bot, tiles, "  TORN" if torn else ""))
+        n, top, bot, tiles, torn = analyse(img)
+        got.append((t, n, torn))
+        print("%s frame %4s top %4s bottom %4s bar %s%s" % ("%.3f" % t if t else "-", n, top, bot, tiles, "  TORN" if torn else ""))
     stop.set()
-    seen = [g[1] for g in got if g[1] is not None]
+    seen = [g[1] for g in got if g[1] is not None and not g[2]]
     if len(seen) > 1:
-        d = np.diff(seen)
+        d = np.diff(seen) % 1000
         print("%d frames: %d torn, %d repeated, %d skipped (%d frames missing)" % (
-            len(got), sum(g[3] for g in got), int((d == 0).sum()), int((d > 1).sum()), int(np.clip(d - 1, 0, None).sum())))
+            len(got), sum(g[2] for g in got), int((d == 0).sum()), int((d > 1).sum()), int(np.clip(d - 1, 0, None).sum())))
     if len(marks) > 10:
         n, ts = np.array(marks, float).T
+        n = np.unwrap(n % 1000, period=1000)
         b, c = np.polyfit(n, ts, 1)  # a frame's mark time from its number, with the USB jitter averaged out
-        lat = [t - (c + b * top) for t, top, bot, torn in got if top is not None and not torn]
+        # the counter wraps every 1000 frames, so take the frame number nearest the mark fit at arrival
+        lat = []
+        for t, k, torn in got:
+            if k is None or torn: continue
+            m = k + 1000 * np.round(((t - c) / b - k) / 1000)
+            lat.append(t - (c + b * m))
         if lat:
             lat = np.array(lat) * 1000
             print("frame period %.3f ms; arrival after frame start: median %.1f ms, min %.1f, max %.1f" % (
