@@ -63,7 +63,7 @@ A `video grab` of a P-frame decodes in ffmpeg as a flat grey picture with no err
 
 ## Tile scene: scene (main/cmd_scene.c, main/tile_scene.h, main/tile_gen.h, main/tile_tx.S)
 
-`scene <ms> [first frame]` plays colour bars, four boxes moving at 3, 6, 9 and 12 pixels a field (each also bouncing vertically, both fields move), multiburst (about 0.6 to 4.2 MHz) and a six-step staircase. `tools/scene_gif.py` renders the ideal picture to `docs/scene.gif` from the tile definitions (`tools/scene_render.c`). Start the tone first (`wifiscwout -e 1 -c 165 -p 70`). The first run after boot or `tlset` spends about 4.5 s building 87 tile families (98 KB of heap).
+`scene <ms> [first frame]` plays colour bars, four boxes moving at 3, 6, 9 and 12 pixels a field (each also bouncing vertically, both fields move), multiburst (about 0.6 to 4.2 MHz) and a six-step staircase. `tools/scene_gif.py` renders the ideal picture to `docs/scene.gif` from the tile definitions (`tools/scene_render.c`). Start the tone first (`wifiscwout -e 1 -c 165 -p 70`). The first run after boot or `tlset` spends about 4.5 s building 85 tile families (96 KB of heap).
 
 `tl_play` builds every 24-sample group from its own tile, so moving objects cost one list rewrite per frame, not a frame table per position. Each tile family holds 32 phase variants and the player picks the one for the group's subcarrier phase from a per-phase-class offset table. Sync and burst tiles have the exact phase of their group.
 
@@ -71,8 +71,8 @@ The C5's timing is not what the instruction count says. Stores within a group ru
 
 The frame's last line (525) isn't in the list: `cmd_scene` writes its hsync from C and then runs `sc_frame` (about 54 us at -O2) before the next frame. On P4USB it locks at 254/262 hsyncs a field (the other 8 are vsync). The garbage at the top of the picture was a half-line slip in the second field's layout, now fixed (in `ntx` and `ntbounce` too).
 
-## Broadcast control and frame timing (main/cmd_scene.c, tools/frametimer.py)
+## Broadcast control and tearing (main/cmd_scene.c)
 
 `tx on|off [channel] [backoff]` broadcasts the scene from a background task; channels are band names (A, B, E, F, R, L 1 to 8) or MHz. A channel off the Wi-Fi grid uses the nearest Wi-Fi channel and shifts every sample by the NCO offset (about 154 kHz a word that far out, checked on R1, F4 and E4 with P4USB). While it's on, typed lines are read from the USB-serial FIFO between frames and run there, so the console still works; there's no echo until Enter.
 
-For receiver latency and tearing the scene has a full-height bar a tile further right each frame, and strips at the top and bottom that show the frame number's last digit as ten squares; in a torn frame they disagree. The bar tile and digit together give the frame number mod 310, which is what `tx marks on` sends (`F<hex>`) on serial just before each frame starts. `tools/frametimer.py` reads the digit strips and bar from frames (live from ffmpeg, or images) and reports torn, repeated and skipped frames, and with `--c5` the time from each frame's start to its arrival on the host.
+For tearing the scene has a full-height white bar a tile further right each frame (a 31-frame sweep); a frame stitched from two shows it with a step.

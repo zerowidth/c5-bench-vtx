@@ -84,17 +84,6 @@ static void shift_scene(int dq)
 static char line[128];
 static int line_n;
 
-// With marks on, play() sends "F<frame mod SC_COUNT, hex>\n" just before each frame starts, for tools/frametimer.py.
-static bool marks;
-
-static void send_mark(int frame)
-{
-    static const char hex[] = "0123456789ABCDEF";
-    uint8_t m[6] = {'F', hex[(frame >> 12) & 15], hex[(frame >> 8) & 15], hex[(frame >> 4) & 15], hex[frame & 15], '\n'};
-    usb_serial_jtag_ll_write_txfifo(m, sizeof m);
-    usb_serial_jtag_ll_txfifo_flush();
-}
-
 static bool take_input(void)
 {
     uint8_t buf[64];
@@ -141,7 +130,6 @@ static int play(int f0, int nf, bool stop_on_input, int *late, uint32_t *work)
         TONE_A = blank;
         if (stop_on_input && usb_serial_jtag_ll_rxfifo_data_available() && take_input()) { i++; break; }
         sc_frame(&scene, f0 + i + 1);
-        if (marks) send_mark((f0 + i + 1) % SC_COUNT);
         uint32_t w = esp_cpu_get_cycle_count() - sync;
         if (w > *work) *work = w;
     }
@@ -240,15 +228,10 @@ static void tx_status(void)
            offset_words(bc.mhz), bc.backoff);
 }
 
-// tx [on|off] [channel] [backoff] | tx marks on|off: broadcast the scene in the background. While it's on, typed lines run between
+// tx [on|off] [channel] [backoff]: broadcast the scene in the background. While it's on, typed lines run between
 // frames (with no echo until Enter); a command that blocks keeps it off the air.
 static int cmd_tx(int argc, char **argv)
 {
-    if (argc > 1 && !strcasecmp(argv[1], "marks")) {
-        marks = argc > 2 && !strcasecmp(argv[2], "on");
-        printf("frame marks %s\n", marks ? "on" : "off");
-        return 0;
-    }
     int i = 1;
     bool on = bc.on;
     if (i < argc && !strcasecmp(argv[i], "on")) { on = true; i++; }
@@ -277,7 +260,7 @@ void register_scene_cmd(void)
         { .command = "tlcal", .help = "tlcal [halves]", .func = cmd_tlcal },
         { .command = "tlset", .help = "tlset [hl gap dw base wpi burst]", .func = cmd_tlset },
         { .command = "scene", .help = "scene <ms> [first frame]", .func = cmd_scene },
-        { .command = "tx", .help = "tx [on|off] [channel: R1, F4, ... or MHz] [backoff 0-80] | tx marks on|off", .func = cmd_tx },
+        { .command = "tx", .help = "tx [on|off] [channel: R1, F4, ... or MHz] [backoff 0-80]", .func = cmd_tx },
     };
     for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));
 }

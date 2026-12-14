@@ -1,11 +1,11 @@
 """Render the tile scene to a GIF straight from its tile definitions (tools/scene_render.c), the picture the C5 sets out
 to send. Run from the repo root after changing the scene; needs a C compiler and pillow.
-usage: scene_gif.py [out.gif=docs/scene.gif] [frames=300] [step=1]   (every step-th scene frame, played at 30/step fps)"""
+usage: scene_gif.py [out.gif=docs/scene.gif] [frames=93] [step=1]   (every step-th scene frame, played at 30/step fps)"""
 import os, subprocess, sys, tempfile
 from PIL import Image
 
 out = sys.argv[1] if len(sys.argv) > 1 else "docs/scene.gif"
-frames = int(sys.argv[2]) if len(sys.argv) > 2 else 300
+frames = int(sys.argv[2]) if len(sys.argv) > 2 else 93
 step = int(sys.argv[3]) if len(sys.argv) > 3 else 1
 W, H = 31 * 24, 240
 
