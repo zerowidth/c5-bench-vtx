@@ -1,4 +1,4 @@
-menu "Example Configuration"
+menu "Bench VTX"
 
     choice COMMANDS_FORMAT
         prompt "PHY Commands Format"
@@ -10,12 +10,5 @@ menu "Example Configuration"
             bool "New Commands Format"
 
     endchoice
-
-    config COMMANDS_ENABLE_BLE_DTM_TEST
-        bool "Enable BLE DTM Test Mode"
-        depends on IDF_TARGET_ESP32C6 || IDF_TARGET_ESP32H2
-        default n
-        help
-            Enable this option to support BLE Direct Test Mode (DTM) for RF testing and validation.
 
 endmenu
