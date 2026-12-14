@@ -184,10 +184,10 @@ static int cmd_ntanim(int argc, char **argv)
             int f = fi % nf, band_lo = NT_FIRST_LINE, n = 0;
             const uint32_t **l = list + k * NT_HALVES;
             for (int i = 0; i < NT_HALVES; i++) l[i] = frame.list[i];
-            // the template's line half lines sit at fixed positions: line ln of field fld starts at half line fld*525 + 18 + 2*(ln - 10)
+            // the template's line half lines sit at fixed positions: line ln of field fld starts at half line fld*526 + 18 + 2*(ln - 10)
             for (int fld = 0; fld < 2; fld++)
                 for (int y = 60; y < 180; y++) {
-                    int h = fld * 525 + 18 + 2 * (NT_FIRST_ACTIVE + y - band_lo);
+                    int h = fld * 526 + 18 + 2 * (NT_FIRST_ACTIVE + y - band_lo);
                     l[h] = blk_tab[f][0][h & 3];
                     l[h + 1] = blk_tab[f][1][(h + 1) & 3];
                     n++;
@@ -260,10 +260,10 @@ static int cmd_ntbounce(int argc, char **argv)
     for (int fi = 0; fi < nf; fi++) {
         int pos = tri(fi, np), y0 = BAND_TOP + 3 * tri(fi, (BAND_END - BAND_TOP - bh) / 3 + 1);
         for (int fld = 0; fld < 2; fld++) {
-            int hp = fld * 525 + 18 + 2 * (NT_FIRST_ACTIVE + prev - NT_FIRST_LINE);
+            int hp = fld * 526 + 18 + 2 * (NT_FIRST_ACTIVE + prev - NT_FIRST_LINE);
             if (prev >= 0) memcpy(list + hp, frame.list + hp, 2 * bh * sizeof(*list));
             for (int y = y0; y < y0 + bh; y++) {
-                int h = fld * 525 + 18 + 2 * (NT_FIRST_ACTIVE + y - NT_FIRST_LINE);
+                int h = fld * 526 + 18 + 2 * (NT_FIRST_ACTIVE + y - NT_FIRST_LINE);
                 for (int hf = 0; hf < 2; hf++) {
                     const uint32_t *t = bnc_tab[pos][hf][(h + hf) & 3];
                     list[h + hf] = t ? t : grey[hf][(h + hf) & 3];

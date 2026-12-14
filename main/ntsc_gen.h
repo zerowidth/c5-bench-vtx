@@ -159,7 +159,8 @@ static const uint32_t *nt_get(nt_frame_t *f, int type, int half, int h, const nt
 
 static void nt_add(nt_frame_t *f, const uint32_t *t) { f->list[f->n++] = t; }
 
-// Field 1 begins on a line boundary, field 2 half a line after the 262nd line.
+// Field 1 begins on a line boundary and ends with the first half of line 263; field 2's vsync starts there, so its
+// lines start one half later.
 static void nt_build_frame(nt_frame_t *f, const nt_cfg_t *c)
 {
     for (int t = 0; t < NT_NTYPES; t++)
@@ -173,12 +174,13 @@ static void nt_build_frame(nt_frame_t *f, const nt_cfg_t *c)
     f->n = 0;
     for (int fld = 0; fld < 2; fld++) {
         for (int i = 0; i < 18; i++) nt_add(f, (i >= 6 && i < 12) ? f->broad : f->eq);
+        if (fld) nt_add(f, nt_get(f, NT_BLANK, 1, f->n, c));
         for (int j = 0; j < NT_FIELD_LINES; j++) {
             int ln = NT_FIRST_LINE + j, h = f->n, ty = nt_line_type(ln, c);
             nt_add(f, nt_get(f, ty, 0, h, c));
             nt_add(f, nt_get(f, ty, 1, h + 1, c));
         }
-        nt_add(f, nt_get(f, NT_BLANK, 0, f->n, c));
+        if (!fld) nt_add(f, nt_get(f, NT_BLANK, 0, f->n, c));
     }
     f->list[f->n] = f->list[0]; // sentinel, never read
 }
