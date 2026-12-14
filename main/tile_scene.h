@@ -14,7 +14,9 @@ typedef struct { fam_p h[2][TL_NG]; } sc_row_t;  // a line's two half rows
 enum { BAR_W75, BAR_Y, BAR_C, BAR_G, BAR_M, BAR_R, BAR_B, BAR_K };
 enum { NBOX = 4, NEDGE = 7, BOX_W = 72, BOX_H = 20 };
 static const int box_col[NBOX] = {BAR_Y, BAR_C, BAR_M, BAR_G};
-static const int box_speed[NBOX] = {3, 6, 9, 12};   // samples a field, about pixels
+// Everything moving repeats every SC_CYCLE frames (four sweeps of the tear bar), so the README GIF loops cleanly. Box b
+// crosses and comes back b + 1 times a cycle and bounces vertically V_TRIPS times.
+enum { SC_CYCLE = 4 * TL_TILES, V_TRIPS = 3 };
 
 typedef struct {
     fam_p sync, blank, s2, b3, b4, eq1, br16;
@@ -166,11 +168,11 @@ static void sc_frame(sc_t *s, int fi)
         sc_set(st[k], tb, s->white);
     }
     for (int fld = 0; fld < 2; fld++) {
-        int t = 2 * fi + fld;
+        int u = (2 * fi + fld) % (2 * SC_CYCLE), nx = (TL_TILES * 24 - BOX_W) / 3 + 1, ny = LANE_H - BOX_H + 1;
         for (int b = 0; b < NBOX; b++) {
             sc_row_t *r = &s->lane[fld][b];
             *r = s->lane_bg;
-            int x = 3 * sc_tri(t * box_speed[b] / 3, (TL_TILES * 24 - BOX_W) / 3 + 1), i0 = x / 24, e = x % 24;
+            int x = 3 * sc_tri(u * (b + 1) * 2 * (nx - 1) / (2 * SC_CYCLE), nx), i0 = x / 24, e = x % 24;
             fam_p c = s->bar[box_col[b]];
             if (e == 0) for (int k = 0; k < 3; k++) sc_set(r, i0 + k, c);
             else {
@@ -180,7 +182,7 @@ static void sc_frame(sc_t *s, int fi)
                 sc_set(r, i0 + 3, s->edge[b][1][e / 3 - 1]);
             }
             sc_set(r, tb, s->white);  // the bar stays unbroken in front of the boxes
-            int lane = Y_LANES + b * LANE_H, yb = lane + sc_tri(t / 4 + 2 * b, LANE_H - BOX_H + 1);
+            int lane = Y_LANES + b * LANE_H, yb = lane + sc_tri(u * V_TRIPS * 2 * (ny - 1) / (2 * SC_CYCLE) + 2 * b, ny);
             sc_point(s, fld, s->box_y[fld][b], s->box_y[fld][b] + BOX_H, &s->lane_bg);
             sc_point(s, fld, yb, yb + BOX_H, r);
             s->box_y[fld][b] = yb;
