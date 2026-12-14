@@ -1,7 +1,7 @@
 | Supported Targets | ESP32 | ESP32-C2 | ESP32-C3 | ESP32-C5 | ESP32-C6 | ESP32-C61 | ESP32-H2 | ESP32-S2 | ESP32-S3 |
 | ----------------- | ----- | -------- | -------- | -------- | -------- | --------- | -------- | -------- | -------- |
 
-# c5-bench-tx
+# c5-bench-vtx
 
 An ESP32-C5 that transmits an analog NTSC test scene on 5.8 GHz, as a repeatable video source for testing receivers. See NOTES.md.
 
