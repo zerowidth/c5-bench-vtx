@@ -1,0 +1,23 @@
+# idf.py comes from ESP-IDF's activate script, so each task sources it. ESP-IDF v6.1 lives under ~/.espressif.
+[vars]
+idf = '. ~/.espressif/tools/activate_idf_v6.1.sh >/dev/null && '
+port = 'port=$(python tools/port.py) || exit 1; '
+
+[tasks.build]
+description = "Build the firmware"
+shell = "bash -c"
+run = "{{vars.idf}} idf.py build"
+
+[tasks.flash]
+description = "Build and flash the C5 (PORT=/dev/cu.usbmodemXXXX if more than one ESP board is attached)"
+shell = "bash -c"
+run = '{{vars.idf}} {{vars.port}} idf.py -p "$port" flash'
+
+[tasks.console]
+description = "Open the C5's console (Ctrl-] to quit); try 'tx on R1' and 'help'"
+shell = "bash -c"
+run = '{{vars.idf}} {{vars.port}} idf.py -p "$port" monitor'
+
+[tasks.gif]
+description = "Render docs/scene.gif from the scene code (needs a C compiler and pillow)"
+run = "python3 tools/scene_gif.py"
