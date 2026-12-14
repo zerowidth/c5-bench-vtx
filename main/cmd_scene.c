@@ -1,10 +1,14 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <strings.h>
 #include "esp_console.h"
 #include "esp_cpu.h"
+#include "esp_phy_cert_test.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hal/usb_serial_jtag_ll.h"
 #include "tile_scene.h"
 
 #define TONE_A (*(volatile uint32_t *)0x600a041cu)
@@ -17,12 +21,14 @@ extern void tl_play(const fam_p *const *list, const fam_p *const *end, volatile 
 
 static sc_t scene;
 static int scene_ok;
+static int scene_shift;  // NCO words added to every sample since the build
 
 static int ensure_scene(void)
 {
     if (scene_ok) return 1;
     for (int i = 0; i < scene.nfam; i++) free(scene.mem[i]);
     scene.nfam = 0;
+    scene_shift = 0;
     scene_ok = sc_build(&scene);
     if (!scene_ok) printf("scene build failed: %d families, free heap %u\n", scene.nfam, (unsigned)esp_get_free_heap_size());
     return scene_ok;
@@ -59,24 +65,58 @@ static int cmd_tlset(int argc, char **argv)
     return 0;
 }
 
-// scene <ms> [first frame=0]: play the tile scene with interrupts off. Start the tone first (wifiscwout).
-static int cmd_scene(int argc, char **argv)
+// Move the whole scene by dq NCO words (about 150 kHz each), for channels between the PHY's own.
+static void shift_scene(int dq)
 {
-    int ms = argc > 1 ? atoi(argv[1]) : 5000, f0 = argc > 2 ? atoi(argv[2]) : 0;
-    if (!ensure_scene()) return 1;
+    if (dq == scene_shift) return;
+    int d = dq - scene_shift;
+    for (int f = 0; f < scene.nfam; f++)
+        for (int w = 0; w < TL_FAM_WORDS; w++) {
+            uint32_t v = scene.mem[f][w], o = 0;
+            for (int k = 0; k < 3; k++) o |= (((v >> (10 * k)) + d) & 0x3ffu) << (10 * k);
+            scene.mem[f][w] = o;
+        }
+    scene_shift = dq;
+}
+
+// Console bytes read during play, up to a line end. The console driver can't run with interrupts off, and bytes left
+// in the FIFO for it lose the first one, so play reads them itself.
+static char line[128];
+static int line_n;
+
+static bool take_input(void)
+{
+    uint8_t buf[64];
+    int n = usb_serial_jtag_ll_read_rxfifo(buf, sizeof buf);
+    for (int i = 0; i < n; i++) {
+        if (buf[i] == '\r' || buf[i] == '\n') {
+            if (line_n) return true;
+        } else if ((buf[i] == 8 || buf[i] == 127) && line_n) {
+            line_n--;
+        } else if (buf[i] >= ' ' && line_n < (int)sizeof line - 1) {
+            line[line_n++] = buf[i];
+        }
+    }
+    return false;
+}
+
+// Play frames f0.. with interrupts off until nf frames (nf < 0: no limit) or, with stop_on_input, a whole line typed
+// on the console (left in line[]). Returns the frames played. The tone must be on.
+static int play(int f0, int nf, bool stop_on_input, int *late, uint32_t *work)
+{
     const double frame_c = SC_HALVES * (double)tl_cfg.hl;
-    int nf = (int)(ms * 240000.0 / frame_c) + 1;
     uint32_t a0 = TONE_A, fr0 = TONE_F, hi = a0 & ~0x3ffu;
     TONE_F = fr0 & ~3u;
-    uint32_t tip = hi | (tl_level(-40) & 0x3ffu), blank = hi | (tl_level(0) & 0x3ffu);
-    int late = 0;
-    uint32_t work = 0;
+    uint32_t tip = hi | ((tl_level(-40) + scene_shift) & 0x3ffu), blank = hi | ((tl_level(0) + scene_shift) & 0x3ffu);
+    *late = 0;
+    *work = 0;
     sc_frame(&scene, f0);
     portDISABLE_INTERRUPTS();
     uint32_t c0 = esp_cpu_get_cycle_count() + 1000;
-    for (int i = 0; i < nf; i++) {
+    int i = 0;
+    for (; nf < 0 || i < nf; i++) {
         uint32_t due = c0 + (uint32_t)(uint64_t)llround(i * frame_c);
-        if (i && (int32_t)(esp_cpu_get_cycle_count() - due) > 0) late++;
+        if (i && (int32_t)(esp_cpu_get_cycle_count() - due) > 0) ++*late;
         while ((int32_t)(esp_cpu_get_cycle_count() - due) < 0) {
         }
         // frame i starts on half line 1050 i, so its phase class is 2 i mod 4; tl_play plays up to end - 2
@@ -88,15 +128,129 @@ static int cmd_scene(int argc, char **argv)
         while ((int32_t)(esp_cpu_get_cycle_count() - sync) < 1128) {  // 4.7 us
         }
         TONE_A = blank;
+        if (stop_on_input && usb_serial_jtag_ll_rxfifo_data_available() && take_input()) { i++; break; }
         sc_frame(&scene, f0 + i + 1);
         uint32_t w = esp_cpu_get_cycle_count() - sync;
-        if (w > work) work = w;
+        if (w > *work) *work = w;
     }
     portENABLE_INTERRUPTS();
     TONE_A = a0; TONE_F = fr0;
+    return i;
+}
+
+// scene <ms> [first frame=0]: play the tile scene with interrupts off. Start the tone first (wifiscwout).
+static int cmd_scene(int argc, char **argv)
+{
+    int ms = argc > 1 ? atoi(argv[1]) : 5000, f0 = argc > 2 ? atoi(argv[2]) : 0, late;
+    uint32_t work;
+    if (!ensure_scene()) return 1;
+    shift_scene(0);
+    int nf = play(f0, (int)(ms * 240000.0 / (SC_HALVES * tl_cfg.hl)) + 1, false, &late, &work);
     vTaskDelay(pdMS_TO_TICKS(50));
     printf("scene: %d frames, %d late, gap work %u us, %d families, free heap %u\n", nf, late, (unsigned)(work / 240),
            scene.nfam, (unsigned)esp_get_free_heap_size());
+    return 0;
+}
+
+// Broadcast in the background: the task plays the scene until a command line is typed, runs it, then resumes where
+// it stopped.
+static struct {
+    volatile bool on;
+    volatile int mhz, backoff;
+    TaskHandle_t task;
+} bc = {.mhz = 5658, .backoff = 40};
+
+static const char *const bands = "ABEFRL";
+static const int band_mhz[6][8] = {
+    {5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725}, {5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866},
+    {5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945}, {5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880},
+    {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917}, {5362, 5399, 5436, 5473, 5510, 5547, 5584, 5621},
+};
+
+// "R1", "f4" or MHz; 0 if not a channel this can reach.
+static int parse_channel(const char *a)
+{
+    const char *b = strchr(bands, a[0] & ~0x20);
+    if (b && a[0] && a[1] >= '1' && a[1] <= '8' && !a[2]) return band_mhz[b - bands][a[1] - '1'];
+    int m = atoi(a);
+    return m >= 5150 && m <= 5950 ? m : 0;
+}
+
+// The PHY tone sits on a Wi-Fi channel (5000 + 5 ch MHz); the NCO covers the rest, about +-60 MHz.
+static int wifi_channel(int mhz)
+{
+    static const int ok[] = {36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144,
+                             149, 153, 157, 161, 165, 169, 173, 177};
+    int best = ok[0];
+    for (size_t i = 0; i < sizeof(ok) / sizeof(ok[0]); i++)
+        if (abs(5000 + 5 * ok[i] - mhz) < abs(5000 + 5 * best - mhz)) best = ok[i];
+    return best;
+}
+
+// The NCO step is 150 kHz near zero and about 154 kHz tens of words out (P4USB, 2026-12-14).
+static int offset_words(int mhz) { return (int)lrintf((mhz - (5000 + 5 * wifi_channel(mhz))) * 1000 / 154.0f); }
+
+static void bc_task(void *arg)
+{
+    int frame = 0, tone_mhz = 0, tone_backoff = -1;
+    for (;;) {
+        if (!bc.on) {
+            if (tone_mhz) { esp_phy_wifi_tx_tone(0, wifi_channel(tone_mhz), 0); tone_mhz = 0; }
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            continue;
+        }
+        int mhz = bc.mhz, backoff = bc.backoff, late;
+        uint32_t work;
+        if (!ensure_scene()) { bc.on = false; continue; }
+        if (mhz != tone_mhz || backoff != tone_backoff) {
+            if (tone_mhz) esp_phy_wifi_tx_tone(0, wifi_channel(tone_mhz), 0);
+            esp_phy_wifi_tx_tone(1, wifi_channel(mhz), backoff);
+            tone_mhz = mhz;
+            tone_backoff = backoff;
+        }
+        shift_scene(offset_words(mhz));
+        frame += play(frame, -1, true, &late, &work);
+        line[line_n] = 0;
+        line_n = 0;
+        printf("%s\n", line);
+        int ret;
+        esp_err_t err = esp_console_run(line, &ret);
+        if (err == ESP_ERR_NOT_FOUND) printf("Unrecognized command\n");
+        else if (err == ESP_OK && ret) printf("Command returned non-zero error code: 0x%x\n", ret);
+        fflush(stdout);
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+static void tx_status(void)
+{
+    printf("tx %s, %d MHz (Wi-Fi channel %d %+d words), backoff %d\n", bc.on ? "on" : "off", bc.mhz, wifi_channel(bc.mhz),
+           offset_words(bc.mhz), bc.backoff);
+}
+
+// tx [on|off] [channel] [backoff]: broadcast the scene in the background. While it's on, typed lines run between
+// frames (with no echo until Enter); a command that blocks keeps it off the air.
+static int cmd_tx(int argc, char **argv)
+{
+    int i = 1;
+    bool on = bc.on;
+    if (i < argc && !strcasecmp(argv[i], "on")) { on = true; i++; }
+    else if (i < argc && !strcasecmp(argv[i], "off")) { on = false; i++; }
+    if (i < argc) {
+        int m = parse_channel(argv[i]);
+        if (!m || abs(offset_words(m)) > 400) { printf("unknown or unreachable channel %s\n", argv[i]); return 1; }
+        bc.mhz = m;
+        i++;
+    }
+    if (i < argc) {
+        int b = atoi(argv[i]);
+        if (b < 0 || b > 80) { printf("backoff is 0 to 80 (0.25 dB steps)\n"); return 1; }
+        bc.backoff = b;
+    }
+    bc.on = on;
+    if (!bc.task) xTaskCreate(bc_task, "bc", 6144, NULL, 1, &bc.task);
+    xTaskNotifyGive(bc.task);
+    tx_status();
     return 0;
 }
 
@@ -106,6 +260,7 @@ void register_scene_cmd(void)
         { .command = "tlcal", .help = "tlcal [halves]", .func = cmd_tlcal },
         { .command = "tlset", .help = "tlset [hl gap dw base wpi burst]", .func = cmd_tlset },
         { .command = "scene", .help = "scene <ms> [first frame]", .func = cmd_scene },
+        { .command = "tx", .help = "tx [on|off] [channel: R1, F4, ... or MHz] [backoff 0-80]", .func = cmd_tx },
     };
     for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));
 }
