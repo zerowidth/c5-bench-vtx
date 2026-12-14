@@ -79,7 +79,7 @@ static int cmd_ntcal(int argc, char **argv)
 static nt_frame_t frame;
 static char built[96]; // key of the configuration the table set in `frame` was built for
 
-// ntx <ms> [base=0] [wpi=1.4] [pattern=0 bars|1 ramp|2 window|3 grey|4 blank] [burst=20] [sat=1] [mono=0] [dither=1] [hue=0] [amp_end=-1] [seg=105] [ramp_frames=0] [gapless=0]
+// ntx <ms> [base=-40] [wpi=1.4] [pattern=0 bars|1 ramp|2 window|3 grey|4 blank] [burst=20] [sat=1] [mono=0] [dither=1] [hue=0] [amp_end=-1] [seg=105] [ramp_frames=0] [gapless=0]
 // amp_end: tone amplitude field (216 is backoff 0, 136 is backoff 80, 0.5 dB per unit) reached linearly by the end; seg: half lines per call, one amplitude each.
 // Plays 6 frames at a time with interrupts off, with a short gap between bursts so the system keeps running.
 static int cmd_ntx(int argc, char **argv)
@@ -87,7 +87,7 @@ static int cmd_ntx(int argc, char **argv)
     int ms = argc > 1 ? atoi(argv[1]) : 1000;
     int frames = 6;
     uint32_t t1x = 0;
-    nt_cfg_t c = {.base = argc > 2 ? atof(argv[2]) : 0, .wpi = argc > 3 ? atof(argv[3]) : 1.4f, .burst = argc > 5 ? atof(argv[5]) : 20,
+    nt_cfg_t c = {.base = argc > 2 ? atof(argv[2]) : -40, .wpi = argc > 3 ? atof(argv[3]) : 1.4f, .burst = argc > 5 ? atof(argv[5]) : 20,
                   .sat = argc > 6 ? atof(argv[6]) : 1, .mono = argc > 7 ? atoi(argv[7]) : 0, .vstep = {80, 80}, .pattern = NT_BARS,
                   .dither = argc > 8 ? atoi(argv[8]) : 1, .hue = argc > 9 ? atof(argv[9]) : 0};
     static const int ptype[] = {NT_BARS, NT_RAMP, NT_WINDOW, NT_GREY, NT_BLANK};
@@ -154,7 +154,7 @@ static int cmd_ntanim(int argc, char **argv)
     int ms = argc > 1 ? atoi(argv[1]) : 3000;
     int nf = argc > 2 ? atoi(argv[2]) : 24;
     if (nf < 2 || nf > ANIM_MAX) { printf("frames 2..%d\n", ANIM_MAX); return 1; }
-    nt_cfg_t c = {.base = 0, .wpi = 1.4f, .burst = 20, .sat = 1, .vstep = {80, 80}, .pattern = NT_GREY, .dither = 1, .hue = 0, .blk_w = 150};
+    nt_cfg_t c = {.base = -40, .wpi = 1.4f, .burst = 20, .sat = 1, .vstep = {80, 80}, .pattern = NT_GREY, .dither = 1, .hue = 0, .blk_w = 150};
     uint32_t a0 = REG_A, f0 = REG_F;
     nt_build_frame(&frame, &c); // grey picture, blank, eq and broad tables; its list is the template
     for (int i = 0; i < ANIM_MAX; i++)
