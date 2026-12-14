@@ -60,3 +60,13 @@ Left: a faint rainbow around mid-grey in the ramp, where the carrier is about 1.
 `ntbounce <ms> [colour=1..6] [positions=32] [w=120] [h=40]` bounces a colour box diagonally over a grey band, with bars above and a ramp below. Each of the horizontal positions has its own tables, built only for the half lines the box touches (about 100 KB at 32 positions); vertical motion only rewrites list entries. One frame list is patched in place: each frame plays all but its last five half lines (blank lines 261 and 262), the patching runs in their place, and the next frame starts on the cycle counter, so the sync train keeps its timing with two hsyncs missing before vsync. It runs with interrupts off for the whole `ms`. P4USB stays locked (231/262 hsyncs) through 40 s runs.
 
 A `video grab` of a P-frame decodes in ffmpeg as a flat grey picture with no error, so grabs need a check that the picture is not flat.
+
+## Tile scene: scene (main/cmd_scene.c, main/tile_scene.h, main/tile_gen.h, main/tile_tx.S)
+
+`scene <ms> [first frame]` plays colour bars, three boxes moving at 3, 6 and 9 pixels a frame (each also bouncing vertically), a four-digit frame counter, multiburst (about 0.6 to 4.2 MHz) and a six-step staircase. Start the tone first (`wifiscwout -e 1 -c 165 -p 70`). The first run after boot or `tlset` spends about 4.5 s building 73 tile families (73 KB of heap).
+
+`tl_play` builds every 24-sample group from its own tile, so moving objects cost one list rewrite per frame, not a frame table per position. Each tile family holds 32 phase variants and the player picks the one for the group's subcarrier phase from a per-phase-class offset table. Sync and burst tiles have the exact phase of their group.
+
+The C5's timing is not what the instruction count says. Stores within a group run about 16.05 cycles apart (16 instructions). A normal group always takes about 398.75 cycles: its load window waits on the bus and absorbs any nops added there or inside the group. Only the last group's pad lengthens the half line, which `gen_tile_tx.py` sets to 37 for 7626.06 cycles (NTSC wants 7626.67). `tlset <hl> <gap> <dw>` sets the encoder's model (half line, in-group gap, the last group's extra length); the defaults came from fitting the chroma phase of the bars in I/Q captures. With them the stores land within about 2 cycles (11 degrees of subcarrier) of the model, and bar phase errors are -10 to +13 degrees, about the same as `ntx`.
+
+On P4USB it locks at 231/262 hsyncs through 30 s runs. The top rows after vsync show the same unlocked garbage as `ntx`.
