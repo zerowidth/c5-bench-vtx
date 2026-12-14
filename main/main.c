@@ -2,6 +2,7 @@
 #include "sdkconfig.h"
 #include "nvs_flash.h"
 #include "esp_console.h"
+#include "esp_mac.h"
 #include "esp_phy_cert_test.h"
 #include "cmd_system.h"
 #include "cmd_phy.h"
@@ -31,6 +32,10 @@ void app_main(void)
     esp_phy_rftest_config(1);
     esp_phy_rftest_init();
 
-    printf("\nc5-bench-vtx: 'tx on R1' broadcasts the test scene, 'help' lists commands.\n\n");
+    uint8_t mac[6];
+    esp_efuse_mac_get_default(mac);
+    // the same MAC is the USB serial number tools/port.py lists, to tell boards apart
+    printf("\nc5-bench-vtx (MAC %02X:%02X:%02X:%02X:%02X:%02X): 'tx on R1' broadcasts the test scene, 'help' lists commands.\n\n",
+           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
 }
