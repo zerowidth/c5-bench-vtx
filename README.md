@@ -1,129 +1,45 @@
-| Supported Targets | ESP32 | ESP32-C2 | ESP32-C3 | ESP32-C5 | ESP32-C6 | ESP32-C61 | ESP32-H2 | ESP32-S2 | ESP32-S3 |
-| ----------------- | ----- | -------- | -------- | -------- | -------- | --------- | -------- | -------- | -------- |
-
 # c5-bench-vtx
 
-An ESP32-C5 that transmits an analog NTSC test scene on 5.8 GHz, as a repeatable video source for testing receivers. See NOTES.md.
+An ESP32-C5 that transmits an analog NTSC test scene on 5.8 GHz FM, as a repeatable video source for testing FPV receivers. It needs no video hardware: the C5's Wi-Fi PHY sends a CW tone, and the firmware frequency-modulates it by writing the tone generator's NCO from a tight loop.
 
 ![The test scene](docs/scene.gif)
 
-The GIF is rendered straight from the scene's tile definitions, the picture the C5 sets out to send, not captured over the air. Regenerate it with `python3 tools/scene_gif.py` after changing the scene.
+The scene has colour bars, four boxes moving at different speeds, multiburst (about 0.6 to 4.2 MHz) and a grey staircase. A full-height white bar moves one tile right each frame, so a receiver that tears or stitches frames shows it with a step. The GIF is rendered from the scene code (`mise run gif`), not captured over the air, so it shows the ideal picture.
 
-# Certification Test Example
+## Hardware
 
-(See the README.md file in the upper level 'examples' directory for more information about examples.)
+Any ESP32-C5 board with USB (tested on a Seeed XIAO ESP32-C5) and a 5.8 GHz antenna. The console is the C5's built-in USB-serial-JTAG.
 
-This example shows how to use the Certification test APIS.
-## How to use example
+## Setup
 
-Before project configuration and build, be sure to set the correct chip target using `idf.py set-target <chip_name>`.
+- ESP-IDF v6.1, installed under `~/.espressif` (the tasks source `~/.espressif/tools/activate_idf_v6.1.sh`).
+- [mise](https://mise.jdx.dev) for the tasks below.
 
-### Hardware Required
+## Tasks
 
-* A development board with ESP32/ESP32-C2/ESP32-C3/ESP32-C6/ESP32-H2/ESP32-S2/ESP32-S3/ SoC.
-* A USB cable for Power supply and programming
-
-### Configure the project
-
-Open the project configuration menu (`idf.py menuconfig`).
-
-In the `Example Configuration` menu:
-
-* Enable RF certification test functions.
-* Disable Interrupt Watchdog.
-* Disable Task Watchdog Timer.
-
-### Build and Flash
-
-Build the project and flash it to the board, then run the monitor tool to view the serial output:
-
-Run `idf.py -p PORT flash monitor` to build, flash and monitor the project.
-
-(To exit the serial monitor, type ``Ctrl-]``.)
-
-## Example Output
-
-The command and output logs for each test are as follows:
-
-```
- ==================================================
- |            RF certification test               |
- |                                                |
- |  1. Print 'help' to gain overview of commands  |
- |  2. Wi-Fi certification test                   |
- |  3. Bluetooth certification test               |
- |                                                |
- =================================================
-
-
-Type 'help' to get the list of commands.
-Use UP/DOWN arrows to navigate through command history.
-Press TAB when typing command name to auto-complete.
-I (598) main_task: Returned from app_main()
-phy> 
-phy> tx_contin_en 1
-I (11870) phy:  Tx continuous test!
-phy>
-phy> tx_contin_en 0
-I (19860) phy:  Tx packet test!
-phy>
-phy> cbw40m_en 1
-I (25660) phy: cbw40m_en: 1
-phy>
-phy> cbw40m_en 0
-I (33490) phy: cbw40m_en: 0
-phy>
-phy> esp_tx -n 1 -r 0x0 -p 0 -l 1000 -d 1000 -c 0
-I (39640) phy: Wifi tx out: chan=1, rate=0x0, BK=0, len=1000, delay=1000, tx_num=0
-phy>
-phy> cmdstop
-I (45460) phy: Tx Over 0x0
-phy>
-phy> esp_rx -n 1 -r 0
-I (51130) phy: wifi rx start: channel is 1, rate is 0x0
-phy>
-phy> cmdstop
-I (58800) phy: rx_num: 166 rx_rssi: -527
-phy>
-phy> get_rx_result
-I (66350) cmd_phy: Desired: 167, Correct: 166, RSSI: -527, flag: 1
-phy>
-phy> wifiscwout -e 1 -c 1 -p 0
-I (80310) phy: wifi single carrier tx start: chan=1, pwr=20-0.0 
-phy>
-phy> wifiscwout -e 0 -c 1 -p 0
-I (88260) phy: wifi single carrier tx stop
-phy>
-phy> esp_ble_tx -p 8 -n 1 -l 37 -t 2 -s 0x71764129 -r 0 -m 0
-I (91470) phy: ble_tx:pwr=8,chan=1,len=37,type=2,syncw=0x71764129,rate=0,txnum=0
-phy>
-phy> cmdstop
-I (98650) phy: rw done! e22e
-phy>
-phy> esp_ble_rx -n 1 -s 0x71764129 -r 0
-I (104990) phy: RW LE V9 RX PER
-phy>
-phy> cmdstop
-I (130260) phy: rx_num: 0 rx_rssi: 0
-phy>
-phy> get_rx_result
-I (139550) cmd_phy: Correct: 0, Desired: 0, RSSI: 0, flag: 2
-phy>
-phy> bt_tx_tone -e 1 -n 1 -p 0
-I (151900) phy: BT TX TONE START!
-phy>
-phy> bt_tx_tone -e 0 -n 1 -p 0
-I (191970) phy: BT TX TONE STOP!
-phy>
+```bash
+mise run build     # build the firmware
+mise run flash     # build and flash the C5
+mise run console   # open the console (Ctrl-] to quit)
+mise run gif       # regenerate docs/scene.gif after changing the scene
 ```
 
-## PHY Commands Format
+`flash` and `console` use the only ESP USB-serial port attached. With more than one ESP board on the bench they refuse to guess: set `PORT=/dev/cu.usbmodemXXXX`, or keep it in an untracked `mise.local.toml` under `[env]`.
 
-For BLE test, if you want to use `fcc_le_tx` and `rw_le_rx_per` legacy commands for tx/rx test, you need to enable `ESP_PHY_LEGACY_COMMANDS` in menuconfig, otherwise, the new format commands `esp_ble_tx` and `esp_ble_rx` are supported.
+## Console
 
-## BLE DTM Test Function
+```text
+tx on R1        broadcast the scene on R1 (5658 MHz)
+tx F4 60        change channel and power while broadcasting
+tx 5745         any frequency in MHz from 5150 to 5950
+tx off          stop
+tx              show the state
+```
 
-The BLE DTM test function in this example currently supports only the ESP32-H2 and ESP32-C6 chips.
-## Troubleshooting
+Channels are band and number (A, B, E, F, R or L, 1 to 8) or MHz. The optional last number is the PHY's power backoff (0 to 80, in 0.25 dB steps; default 40). The console keeps working while it broadcasts, but typed text isn't echoed until Enter.
 
-For any technical queries, please open an [issue](https://github.com/espressif/esp-idf/issues) on GitHub. We will get back to you soon.
+`help` lists the rest: `scene` plays the scene in the foreground for a set time, `ntx` and `ntbounce` are the earlier pattern generators, and `wifiscwout` and the other PHY test commands come from ESP-IDF's cert_test example.
+
+## How it works
+
+See [NOTES.md](NOTES.md) for the development history: how the FM, colour subcarrier and sync are generated, the C5's store timing and how it was calibrated against a receiver, and the tile player behind the moving scene.

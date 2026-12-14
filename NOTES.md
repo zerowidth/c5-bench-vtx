@@ -1,6 +1,8 @@
-# C5 CW TX experiment
+# Development notes
 
-ESP-IDF v6.1 `examples/phy/cert_test` built for esp32c5 (console on USB-Serial/JTAG). Test board: MAC 10:bd:a3:c7:fa:48, `/dev/cu.usbmodem11201`.
+How the transmitter came to be, oldest first.
+
+Started from ESP-IDF v6.1 `examples/phy/cert_test` built for esp32c5 (console on USB-Serial/JTAG). Test board: MAC 10:bd:a3:c7:fa:48, `/dev/cu.usbmodem11201`.
 
 - `wifiscwout -e 1 -c <chan> -p <backoff>` starts a CW tone via `esp_phy_wifi_tx_tone` (librftest.a), `-e 0` stops. Backoff unit is 0.25 dB.
 - 5 GHz channels (36, 165) are accepted; the 2.4 GHz-only doc range (1~14) is not enforced.
@@ -63,7 +65,7 @@ A `video grab` of a P-frame decodes in ffmpeg as a flat grey picture with no err
 
 ## Tile scene: scene (main/cmd_scene.c, main/tile_scene.h, main/tile_gen.h, main/tile_tx.S)
 
-`scene <ms> [first frame]` plays colour bars, four boxes moving at 3, 6, 9 and 12 pixels a field (each also bouncing vertically, both fields move), multiburst (about 0.6 to 4.2 MHz) and a six-step staircase. `tools/scene_gif.py` renders the ideal picture to `docs/scene.gif` from the tile definitions (`tools/scene_render.c`). Start the tone first (`wifiscwout -e 1 -c 165 -p 70`). The first run after boot or `tlset` spends about 4.5 s building 85 tile families (96 KB of heap).
+`scene <ms> [first frame]` plays colour bars, four boxes moving across 1 to 4 times and bouncing 3 times per 124-frame cycle (both fields move; everything repeats each cycle, four tear bar sweeps), multiburst (about 0.6 to 4.2 MHz) and a six-step staircase. `tools/scene_gif.py` renders the ideal picture to `docs/scene.gif` from the tile definitions (`tools/scene_render.c`). Start the tone first (`wifiscwout -e 1 -c 165 -p 70`). The first run after boot or `tlset` spends about 4.5 s building 85 tile families (96 KB of heap).
 
 `tl_play` builds every 24-sample group from its own tile, so moving objects cost one list rewrite per frame, not a frame table per position. Each tile family holds 32 phase variants and the player picks the one for the group's subcarrier phase from a per-phase-class offset table. Sync and burst tiles have the exact phase of their group.
 
