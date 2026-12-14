@@ -7,6 +7,9 @@ HL_ACT = 7626.69   # measured CPU cycles per half line over real frames (8,008,0
 G = 24             # samples per group, 3 per packed word, 8 words loaded per group
 NG = 19            # groups per half line
 F_LOAD = 28.14     # measured cycles of: sw, 8 loads
+# Each normal group really runs this many cycles past its model length and the last group makes it up: fitted from the
+# chroma phase of over-the-air colour bars (cap/nt4.bin), which drifted 1.8 degrees/us within a half line and jumped back at its end.
+DRIFT = 0.57
 REGS = ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "a5"]
 pad_a = int(sys.argv[1]) if len(sys.argv) > 1 else 0
 pad_b = int(sys.argv[2]) if len(sys.argv) > 2 else 0
@@ -61,7 +64,7 @@ for g in range(NG):
     gs = sum(glen[:g])
     local = 0
     for k in range(G):
-        offs.append(gs + local)
+        offs.append(gs + local + DRIFT * g)
         emit("    sw   a6, 0(a2)")
         if k < G - 1:
             acc2 += extra
