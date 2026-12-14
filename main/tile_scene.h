@@ -12,20 +12,18 @@ typedef const uint32_t *fam_p;
 typedef struct { fam_p h[2][TL_NG]; } sc_row_t;  // a line's two half rows
 
 enum { BAR_W75, BAR_Y, BAR_C, BAR_G, BAR_M, BAR_R, BAR_B, BAR_K };
-enum { NBOX = 3, NEDGE = 7, BOX_W = 72, BOX_H = 20 };
-static const int box_col[NBOX] = {BAR_Y, BAR_C, BAR_M};
-static const int box_speed[NBOX] = {3, 6, 9};   // samples a field, about pixels
-enum { NHUE = 12, HUE_FIELDS = 8 };
+enum { NBOX = 4, NEDGE = 7, BOX_W = 72, BOX_H = 20 };
+static const int box_col[NBOX] = {BAR_Y, BAR_C, BAR_M, BAR_G};
+static const int box_speed[NBOX] = {3, 6, 9, 12};   // samples a field, about pixels
 
 typedef struct {
     fam_p sync, blank, s2, b3, b4, eq1, br16;
     fam_p bar[8], grey, white, sq_on, sq_off;
     fam_p step[6], mb[6];
     fam_p edge[NBOX][2][NEDGE];  // [box][0 left edge, 1 right edge][offset 3..21]
-    fam_p hue[NHUE];
-    sc_row_t eq, broad, blank_line, bars, mbrow, stairs, lane_bg, ctr_bg, cnt_bg, cnt;
-    sc_row_t still[5];           // bars, mbrow, stairs, lane_bg, ctr_bg without the tear bar
-    sc_row_t lane[2][NBOX], digit[3], blk_gap;
+    sc_row_t eq, broad, blank_line, bars, mbrow, stairs, lane_bg, cnt_bg, cnt;
+    sc_row_t still[4];           // bars, mbrow, stairs, lane_bg without the tear bar
+    sc_row_t lane[2][NBOX];
     int box_y[2][NBOX];          // each field's box top rows in the list now
     const fam_p *list[SC_HALVES + 1];  // each half line's row of 19 families
     int nfam;
@@ -76,11 +74,12 @@ static void sc_line(sc_t *s, sc_row_t *r, fam_p fill)
 
 static inline int sc_tri(int i, int n) { int p = 2 * (n - 1); i %= p; return i < n ? i : p - i; }
 
-// Scene lines, as active line numbers 0..239 (the same in both fields). The block counter shows the frame number mod
-// 1000 as three rows of ten squares (hundreds, tens, ones), the digit's square lit; strips at the top and bottom repeat
-// the ones row, so a torn frame shows them disagreeing. tools/frametimer.py reads them.
-enum { Y_BARS = 0, Y_CNT0 = 40, Y_LANES = 48, LANE_H = 26, Y_CTR = 126, Y_MB = 166, Y_STAIRS = 200,
-       Y_CNT1 = 232, Y_END = 240, CNT_H = 8, Y_BLK = Y_CTR + 3, BLK_H = 10, BLK_PITCH = 12, BLK_TILE = 9 };
+// Scene lines, as active line numbers 0..239 (the same in both fields). The strips at the top and bottom show the frame
+// number's last digit as ten squares, the digit's square lit; in a torn frame they disagree. tools/frametimer.py reads them.
+enum { Y_BARS = 0, Y_CNT0 = 40, Y_LANES = 48, LANE_H = 29, Y_MB = 166, Y_STAIRS = 200, Y_CNT1 = 232, Y_END = 240,
+       CNT_H = 8, CNT_TILE = 10 };
+// Bar tile and digit together give the frame number mod 310 (31 tiles by 10 digits); the serial marks count the same way.
+enum { SC_COUNT = TL_TILES * 10 };
 
 // Returns 0 when out of memory.
 static int sc_build(sc_t *s)
@@ -110,13 +109,9 @@ static int sc_build(sc_t *s)
             s->edge[b][1][e] = sc_pic(s, TK_EDGE, c, g, 3.0f * (e + 1), 0);
         }
     }
-    for (int k = 0; k < NHUE; k++) {
-        float a = 6.2831853f * k / NHUE;
-        s->hue[k] = sc_pic(s, TK_SOLID, (tl_col_t){0.5f, 0.3f * cosf(a), 0.3f * sinf(a)}, tl_grey(0), 0, 0);
-    }
     for (int i = 0; i < s->nfam; i++)
         if (!s->mem[i]) return 0;
-    if (s->nfam != 7 + 8 + 4 + 12 + NBOX * 2 * NEDGE + NHUE) return 0;
+    if (s->nfam != 7 + 8 + 4 + 12 + NBOX * 2 * NEDGE) return 0;
     for (int b = 0; b < NBOX; b++) s->box_y[0][b] = s->box_y[1][b] = Y_LANES + b * LANE_H;
 
     for (int g = 0; g < TL_NG; g++) {
@@ -129,16 +124,14 @@ static int sc_build(sc_t *s)
     sc_line(s, &s->bars, s->bar[BAR_K]);
     for (int i = 0; i < 28; i++) sc_set(&s->bars, i + 1, s->bar[i / 4]);  // bar edges on the half-line join
     sc_line(s, &s->cnt_bg, s->grey);
-    for (int i = BLK_TILE - 1; i <= BLK_TILE + 10; i++) sc_set(&s->cnt_bg, i, s->bar[BAR_K]);
+    for (int i = CNT_TILE - 1; i <= CNT_TILE + 10; i++) sc_set(&s->cnt_bg, i, s->bar[BAR_K]);
     sc_line(s, &s->lane_bg, s->grey);
-    sc_line(s, &s->ctr_bg, s->grey);
-    for (int i = BLK_TILE - 1; i <= BLK_TILE + 10; i++) sc_set(&s->ctr_bg, i, s->bar[BAR_K]);
     sc_line(s, &s->mbrow, s->grey);
     for (int i = 1; i < TL_TILES; i++) sc_set(&s->mbrow, i, s->mb[(i - 1) / 5]);
     sc_line(s, &s->stairs, s->white);
     for (int i = 0; i < 30; i++) sc_set(&s->stairs, i, s->step[i / 5]);
-    sc_row_t *st[5] = {&s->bars, &s->mbrow, &s->stairs, &s->lane_bg, &s->ctr_bg};
-    for (int k = 0; k < 5; k++) s->still[k] = *st[k];
+    sc_row_t *st[4] = {&s->bars, &s->mbrow, &s->stairs, &s->lane_bg};
+    for (int k = 0; k < 4; k++) s->still[k] = *st[k];
 
     int n = 0;
     for (int fld = 0; fld < 2; fld++) {
@@ -148,7 +141,7 @@ static int sc_build(sc_t *s)
         for (int ln = SC_FIRST_LINE; ln < SC_FIRST_LINE + 253; ln++) {
             int y = ln - SC_FIRST_ACTIVE;
             const sc_row_t *r = y < 0 || y >= Y_END ? &s->blank_line : y < Y_CNT0 ? &s->bars : y < Y_LANES ? &s->cnt_bg
-                              : y < Y_CTR ? &s->lane_bg : y < Y_MB ? &s->ctr_bg : y < Y_STAIRS ? &s->mbrow
+                              : y < Y_MB ? &s->lane_bg : y < Y_STAIRS ? &s->mbrow
                               : y < Y_CNT1 ? &s->stairs : &s->cnt_bg;
             s->list[n++] = r->h[0];
             s->list[n++] = r->h[1];
@@ -174,15 +167,15 @@ static void sc_point(sc_t *s, int fld, int y0, int y1, const sc_row_t *r)
 static void sc_frame(sc_t *s, int fi)
 {
     // a full-height bar a tile further right each frame: a frame stitched from two shows it with a step
-    int n = fi % 1000;
+    int n = fi % SC_COUNT;
     int tb = n % TL_TILES;
-    sc_row_t *st[5] = {&s->bars, &s->mbrow, &s->stairs, &s->lane_bg, &s->ctr_bg};
-    for (int k = 0; k < 5; k++) {
+    sc_row_t *st[4] = {&s->bars, &s->mbrow, &s->stairs, &s->lane_bg};
+    for (int k = 0; k < 4; k++) {
         *st[k] = s->still[k];
         sc_set(st[k], tb, s->white);
     }
     s->cnt = s->cnt_bg;
-    for (int i = 0; i < 10; i++) sc_set(&s->cnt, BLK_TILE + i, i == n % 10 ? s->sq_on : s->sq_off);
+    for (int i = 0; i < 10; i++) sc_set(&s->cnt, CNT_TILE + i, i == n % 10 ? s->sq_on : s->sq_off);
     for (int fld = 0; fld < 2; fld++) {
         sc_point(s, fld, Y_CNT0 + 1, Y_CNT0 + CNT_H - 1, &s->cnt);
         sc_point(s, fld, Y_CNT1 + 1, Y_CNT1 + CNT_H - 1, &s->cnt);
@@ -206,21 +199,5 @@ static void sc_frame(sc_t *s, int fi)
             sc_point(s, fld, yb, yb + BOX_H, r);
             s->box_y[fld][b] = yb;
         }
-    }
-    // frame number on the block counter, beside a patch stepping round the hue circle
-    for (int k = 0; k < 3; k++) {
-        int d = n / (k == 0 ? 100 : k == 1 ? 10 : 1) % 10;
-        s->digit[k] = s->ctr_bg;
-        for (int i = 0; i < 10; i++) sc_set(&s->digit[k], BLK_TILE + i, i == d ? s->sq_on : s->sq_off);
-    }
-    fam_p hue = s->hue[(2 * fi / HUE_FIELDS) % NHUE];
-    s->blk_gap = s->ctr_bg;
-    for (int i = 24; i < 28; i++) {
-        sc_set(&s->blk_gap, i, hue);
-        for (int k = 0; k < 3; k++) sc_set(&s->digit[k], i, hue);
-    }
-    for (int fld = 0; fld < 2; fld++) {
-        sc_point(s, fld, Y_BLK, Y_BLK + 2 * BLK_PITCH + BLK_H, &s->blk_gap);
-        for (int k = 0; k < 3; k++) sc_point(s, fld, Y_BLK + k * BLK_PITCH, Y_BLK + k * BLK_PITCH + BLK_H, &s->digit[k]);
     }
 }

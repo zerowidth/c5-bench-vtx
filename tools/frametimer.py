@@ -1,5 +1,5 @@
 """Measure a receiver's latency, dropped frames and tearing from the tile scene (tx on, tx marks on).
-Reads the frame counter strips and the tear bar from each received frame; with --c5, times each frame's start from the
+Reads the digit strips and the tear bar from each received frame; with --c5, times each frame's start from the
 C5's serial marks and reports how long after it the frame arrived from the receiver.
 usage: frametimer.py --video 'P4USB' [--c5 /dev/cu.usbmodem22101] [--seconds 10]   (live: ffmpeg avfoundation capture)
        frametimer.py --images g0.png g1.png ...                                       (offline: counters and tears only)
@@ -8,9 +8,9 @@ import argparse, subprocess, threading, time
 import numpy as np
 
 # Scene geometry, from main/tile_scene.h and the timing model in main/tile_gen.h.
-LINES, Y_CNT0, Y_CNT1, CNT_H, TILES = 240, 40, 232, 8, 31
-Y_BLK, BLK_H, BLK_PITCH, BLK_TILE = 129, 10, 12, 9
-BANDS = [(0, 40), (48, 126), (166, 200), (200, 232)]  # row bands checked for the tear bar
+LINES, Y_CNT0, Y_CNT1, CNT_H, CNT_TILE, TILES = 240, 40, 232, 8, 10, 31
+COUNT = TILES * 10  # the bar tile and the digit give the frame number mod 310
+BANDS = [(0, 40), (48, 166), (166, 200), (200, 232)]  # row bands checked for the tear bar
 HL, DW = 7626.06, 46.3
 GLEN = (HL - DW) / 19
 X0_US, W_US = 9.43, 52.65  # the receiver's picture window: P4USB shows 52.65 us from 9.43 us after the hsync edge
@@ -30,14 +30,9 @@ def read_digit(img, y0, y1):
     """The lit square in a row of ten, or None if no square stands out."""
     h, w = img.shape
     rows = img[row_y(y0, h):row_y(y1 - 1, h) + 1]
-    v = np.array([rows[:, tile_x(BLK_TILE + i, w) - 3:tile_x(BLK_TILE + i, w) + 4].mean() for i in range(10)])
+    v = np.array([rows[:, tile_x(CNT_TILE + i, w) - 3:tile_x(CNT_TILE + i, w) + 4].mean() for i in range(10)])
     o = np.sort(v)
     return int(np.argmax(v)) if o[-1] - o[-2] > 40 else None
-
-
-def read_counter(img):
-    d = [read_digit(img, Y_BLK + k * BLK_PITCH + 2, Y_BLK + k * BLK_PITCH + BLK_H - 2) for k in range(3)]
-    return None if None in d else 100 * d[0] + 10 * d[1] + d[2]
 
 
 def bar_tiles(img):
@@ -52,11 +47,10 @@ def bar_tiles(img):
 
 
 def analyse(img):
-    n = read_counter(img)
     top, bot = read_digit(img, Y_CNT0 + 2, Y_CNT0 + CNT_H - 2), read_digit(img, Y_CNT1 + 2, Y_CNT1 + CNT_H - 2)
     tiles = bar_tiles(img)
-    want = None if n is None else n % TILES
-    torn = n is None or top != n % 10 or bot != n % 10 or any(t != want for t in tiles if t != TILES - 1)
+    torn = top is None or top != bot or len(set(tiles)) > 1
+    n = None if torn else next(k for k in range(COUNT) if k % 10 == top and k % TILES == tiles[0])
     return n, top, bot, tiles, torn
 
 
@@ -107,18 +101,18 @@ def main():
     stop.set()
     seen = [g[1] for g in got if g[1] is not None and not g[2]]
     if len(seen) > 1:
-        d = np.diff(seen) % 1000
+        d = np.diff(seen) % COUNT
         print("%d frames: %d torn, %d repeated, %d skipped (%d frames missing)" % (
             len(got), sum(g[2] for g in got), int((d == 0).sum()), int((d > 1).sum()), int(np.clip(d - 1, 0, None).sum())))
     if len(marks) > 10:
         n, ts = np.array(marks, float).T
-        n = np.unwrap(n % 1000, period=1000)
+        n = np.unwrap(n % COUNT, period=COUNT)
         b, c = np.polyfit(n, ts, 1)  # a frame's mark time from its number, with the USB jitter averaged out
-        # the counter wraps every 1000 frames, so take the frame number nearest the mark fit at arrival
+        # the count wraps every COUNT frames, so take the frame number nearest the mark fit at arrival
         lat = []
         for t, k, torn in got:
             if k is None or torn: continue
-            m = k + 1000 * np.round(((t - c) / b - k) / 1000)
+            m = k + COUNT * np.round(((t - c) / b - k) / COUNT)
             lat.append(t - (c + b * m))
         if lat:
             lat = np.array(lat) * 1000
