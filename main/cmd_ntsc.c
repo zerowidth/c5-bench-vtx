@@ -207,11 +207,89 @@ static int cmd_ntanim(int argc, char **argv)
     return 0;
 }
 
+// ntbounce <ms> [colour=1..6] [positions=32] [w=120] [h=40]: a box bouncing diagonally over a grey band between bars and a ramp.
+// Each horizontal position has its own tables, only for the halves of the line the box touches; vertical motion is just the list.
+#define BOUNCE_MAX 40
+#define BAND_TOP 50
+#define BAND_END 190
+static uint32_t *bnc_tab[BOUNCE_MAX][2][4];
+
+static int tri(int i, int n) { int p = 2 * (n - 1); i %= p; return i < n ? i : p - i; }
+
+static int cmd_ntbounce(int argc, char **argv)
+{
+    int ms = argc > 1 ? atoi(argv[1]) : 5000;
+    int colour = argc > 2 ? atoi(argv[2]) : 1;
+    int np = argc > 3 ? atoi(argv[3]) : 32;
+    int w = argc > 4 ? atoi(argv[4]) : 120, bh = argc > 5 ? atoi(argv[5]) : 40;
+    if (np < 2 || np > BOUNCE_MAX || colour < 0 || colour > 6 || bh < 1 || bh > BAND_END - BAND_TOP) { printf("bad arguments\n"); return 1; }
+    nt_cfg_t c = {.base = -40, .wpi = 1.4f, .burst = 20, .sat = 1, .vstep = {BAND_TOP, BAND_END}, .pattern = NT_BLOCK, .dither = 1,
+                  .hue = 0, .blk_w = w, .blk_c = colour};
+    uint32_t a0 = REG_A, f0 = REG_F;
+    nt_build_frame(&frame, &c);
+    strcpy(built, "bounce");
+    for (int i = 0; i < BOUNCE_MAX; i++)
+        for (int hf = 0; hf < 2; hf++)
+            for (int p = 0; p < 4; p++) { free(bnc_tab[i][hf][p]); bnc_tab[i][hf][p] = NULL; }
+    // active columns that fall in the first half line, with a little margin for the samples that straddle it
+    const int split = (int)((NT_LINE_US / 2 - 9.43f) * (754 / 52.65f));
+    for (int i = 0; i < np; i++) {
+        c.blk_x = (754 - w) * i / (np - 1);
+        for (int hf = 0; hf < 2; hf++) {
+            if (hf == 0 ? c.blk_x > split + 2 : c.blk_x + w < split - 2) continue;
+            for (int p = 0; p < 4; p++) {
+                bnc_tab[i][hf][p] = malloc(NT_WORDS * 4);
+                if (!bnc_tab[i][hf][p]) { printf("out of memory at position %d\n", i); return 1; }
+                nt_build_half(bnc_tab[i][hf][p], NT_BLOCK, hf, p, &c);
+            }
+        }
+    }
+    const uint32_t *grey[2][4];
+    for (int hf = 0; hf < 2; hf++)
+        for (int p = 0; p < 4; p++) grey[hf][p] = nt_get(&frame, NT_GREY, hf, p, &c);
+    // One frame list patched in place. Each frame plays all but its last five half lines (lines 261 and 262, blank), and the
+    // patching happens in their place, so the sync train stays on time with just two hsyncs missing before vsync.
+    const uint32_t **list = malloc(sizeof(*list) * (NT_HALVES + 1));
+    if (!list) { printf("out of memory for the list\n"); return 1; }
+    memcpy(list, frame.list, (NT_HALVES + 1) * sizeof(*list));
+    REG_F = f0 & ~3u;
+    int nf = (int)(ms * 240000.0 / (NT_HALVES * NT_HL)) + 1, prev = -1;
+    uint32_t hi = a0 & ~0x3ffu;
+    portDISABLE_INTERRUPTS();
+    uint32_t c0 = esp_cpu_get_cycle_count();
+    for (int fi = 0; fi < nf; fi++) {
+        int pos = tri(fi, np), y0 = BAND_TOP + 3 * tri(fi, (BAND_END - BAND_TOP - bh) / 3 + 1);
+        for (int fld = 0; fld < 2; fld++) {
+            int hp = fld * 525 + 18 + 2 * (NT_FIRST_ACTIVE + prev - NT_FIRST_LINE);
+            if (prev >= 0) memcpy(list + hp, frame.list + hp, 2 * bh * sizeof(*list));
+            for (int y = y0; y < y0 + bh; y++) {
+                int h = fld * 525 + 18 + 2 * (NT_FIRST_ACTIVE + y - NT_FIRST_LINE);
+                for (int hf = 0; hf < 2; hf++) {
+                    const uint32_t *t = bnc_tab[pos][hf][(h + hf) & 3];
+                    list[h + hf] = t ? t : grey[hf][(h + hf) & 3];
+                }
+            }
+        }
+        prev = y0;
+        uint32_t due = c0 + (uint32_t)(uint64_t)llround(fi * (double)(NT_HALVES * NT_HL));
+        while ((int32_t)(esp_cpu_get_cycle_count() - due) < 0) {
+        }
+        nt_play(list, list + NT_HALVES - 4, (volatile uint32_t *)TONE_A, hi, 1);
+    }
+    portENABLE_INTERRUPTS();
+    REG_A = a0; REG_F = f0;
+    vTaskDelay(pdMS_TO_TICKS(100));
+    printf("ntbounce: %d positions, %d frames, free heap %u\n", np, nf, (unsigned)esp_get_free_heap_size());
+    free(list);
+    return 0;
+}
+
 void register_ntsc_cmd(void)
 {
     static const esp_console_cmd_t cmds[] = {
         { .command = "sbench", .help = "store timing", .func = cmd_sbench },
         { .command = "ntanim", .help = "ntanim <ms> [frames]", .func = cmd_ntanim },
+        { .command = "ntbounce", .help = "ntbounce <ms> [colour positions w h]", .func = cmd_ntbounce },
         { .command = "ntcal", .help = "ntcal [halflines]", .func = cmd_ntcal },
         { .command = "ntx", .help = "ntx <frames> [base wpi pattern burst sat mono dither]", .func = cmd_ntx },
     };

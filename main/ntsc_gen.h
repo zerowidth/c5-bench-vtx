@@ -24,7 +24,7 @@ typedef struct {
     float sat;     // chroma gain
     int mono;      // 1: no burst, no chroma
     int vstep[2];  // test pattern section lengths in lines: bars, ramp
-    int pattern;   // NT_BARS: bars, ramp, window; otherwise that type on every active line
+    int pattern;   // NT_BARS: bars, ramp, window; NT_BLOCK: bars, grey to vstep[1], ramp; otherwise that type on every active line
     int dither;    // first order error feedback when dropping the two low bits
     float hue;     // picture chroma phase offset from the burst, degrees
     int blk_x, blk_w, blk_c;  // NT_BLOCK: block start column, width, bar colour index 0..6
@@ -48,7 +48,7 @@ static inline void nt_pixel(int type, int x, float *y, float *u, float *v, const
     } else if (type == NT_GREY) {
         r = g = b = 0.5f;
     } else if (type == NT_BLOCK) {
-        r = g = b = 0.3f;
+        r = g = b = 0.5f;
         if (x >= c->blk_x && x < c->blk_x + c->blk_w) { int k = c->blk_c; r = bars[k][0]; g = bars[k][1]; b = bars[k][2]; }
     }
     float yy = 0.299f * r + 0.587f * g + 0.114f * b;
@@ -140,6 +140,7 @@ static inline int nt_line_type(int ln, const nt_cfg_t *c)
 {
     int y = ln - NT_FIRST_ACTIVE;
     if (y < 0 || y >= 240) return NT_BLANK;
+    if (c->pattern == NT_BLOCK) return y < c->vstep[0] ? NT_BARS : y < c->vstep[1] ? NT_GREY : NT_RAMP; // bounce backdrop
     if (c->pattern != NT_BARS) return c->pattern;
     if (y < c->vstep[0]) return NT_BARS;
     if (y < c->vstep[0] + c->vstep[1]) return NT_RAMP;

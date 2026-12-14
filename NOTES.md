@@ -54,3 +54,9 @@ Open: vertical position of the picture wanders a little between grabs with burst
 P4USB on 5825 MHz, test C5 at backoff 40, `ntx 9000 -40 1.4 0 20 1 0 1 0 -1 0 105 0 1`: the P4's decoder locks (231/262 hsyncs, burst 5740, blanking -1524 kHz, sync tip -3698 kHz, as designed) and shows correct bars with an unbroken green bar. In the I/Q capture (cap/nt5.bin) the bar phase errors are -3 to +3 degrees in the first half line and +7 to +14 in the second, against up to 30 with a 60 degree jump before. The second half sits about 2 cycles off the model; not corrected yet.
 
 Left: a faint rainbow around mid-grey in the ramp, where the carrier is about 1.5 MHz from centre, which fits an I/Q image beating at twice that offset, and the top 20 rows of the P4's picture still show unlocked lines after vsync, as they did in October.
+
+## Moving pattern: ntbounce
+
+`ntbounce <ms> [colour=1..6] [positions=32] [w=120] [h=40]` bounces a colour box diagonally over a grey band, with bars above and a ramp below. Each of the horizontal positions has its own tables, built only for the half lines the box touches (about 100 KB at 32 positions); vertical motion only rewrites list entries. One frame list is patched in place: each frame plays all but its last five half lines (blank lines 261 and 262), the patching runs in their place, and the next frame starts on the cycle counter, so the sync train keeps its timing with two hsyncs missing before vsync. It runs with interrupts off for the whole `ms`. P4USB stays locked (231/262 hsyncs) through 40 s runs.
+
+A `video grab` of a P-frame decodes in ffmpeg as a flat grey picture with no error, so grabs need a check that the picture is not flat.
