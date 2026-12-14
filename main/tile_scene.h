@@ -179,6 +179,7 @@ static void sc_frame(sc_t *s, int fi)
                 sc_set(r, i0 + 2, c);
                 sc_set(r, i0 + 3, s->edge[b][1][e / 3 - 1]);
             }
+            sc_set(r, tb, s->white);  // the bar stays unbroken in front of the boxes
             int lane = Y_LANES + b * LANE_H, yb = lane + sc_tri(t / 4 + 2 * b, LANE_H - BOX_H + 1);
             sc_point(s, fld, s->box_y[fld][b], s->box_y[fld][b] + BOX_H, &s->lane_bg);
             sc_point(s, fld, yb, yb + BOX_H, r);
