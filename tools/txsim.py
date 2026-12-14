@@ -63,7 +63,7 @@ def decode(f, out):
         c *= -np.exp(-1j * np.angle(np.mean(c[bw])))  # burst sits on -U
         chroma.append(c)
         y = (np.interp(xs, np.arange(L), signal.filtfilt(lpy, 1, seg)) - 7.5) / 92.5
-        u, w = np.interp(xs, np.arange(L), c.real) / 92.5 / 0.492, np.interp(xs, np.arange(L), -c.imag) / 92.5 / 0.877
+        u, w = np.interp(xs, np.arange(L), c.real) / 92.5 / 0.492, np.interp(xs, np.arange(L), c.imag) / 92.5 / 0.877
         g = -(0.299 * w + 0.114 * u) / 0.587
         img.append(np.stack([y + w, y + g, y + u], -1))
     im = Image.fromarray((np.clip(np.array(img), 0, 1) * 255).astype(np.uint8))

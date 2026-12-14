@@ -48,3 +48,9 @@ Power during video: the tone amplitude is bits 17:10 of 0x600a041c (216 at backo
 PSRAM: the test XIAO ESP32-C5 reports no embedded PSRAM (esptool flash-id shows 8 MB flash only), so a PSRAM loop was not possible. Frames come from SRAM tables (about 150 KB free), so a loop needs the picture built from a small set of reusable half-line tables; reading a full-rate waveform from PSRAM or flash would stall the cache far longer than the 28-cycle load window allows.
 
 Open: vertical position of the picture wanders a little between grabs with burst gaps (not seen gapless in a short check), the decoder reports many broad pulses "outside the vsync window", and sync/burst SNR is limited by receiver noise at this level (clicks), not checked with an antenna.
+
+## On air after the timing fix (2026-12-14)
+
+P4USB on 5825 MHz, test C5 at backoff 40, `ntx 9000 -40 1.4 0 20 1 0 1 0 -1 0 105 0 1`: the P4's decoder locks (231/262 hsyncs, burst 5740, blanking -1524 kHz, sync tip -3698 kHz, as designed) and shows correct bars with an unbroken green bar. In the I/Q capture (cap/nt5.bin) the bar phase errors are -3 to +3 degrees in the first half line and +7 to +14 in the second, against up to 30 with a 60 degree jump before. The second half sits about 2 cycles off the model; not corrected yet.
+
+Left: a faint rainbow around mid-grey in the ramp, where the carrier is about 1.5 MHz from centre, which fits an I/Q image beating at twice that offset, and the top 20 rows of the P4's picture still show unlocked lines after vsync, as they did in October.
