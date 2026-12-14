@@ -63,7 +63,7 @@ A `video grab` of a P-frame decodes in ffmpeg as a flat grey picture with no err
 
 ## Tile scene: scene (main/cmd_scene.c, main/tile_scene.h, main/tile_gen.h, main/tile_tx.S)
 
-`scene <ms> [first frame]` plays colour bars, three boxes moving at 3, 6 and 9 pixels a field (each also bouncing vertically, both fields move), a four-digit frame counter, a patch stepping round the hue circle every 4 frames, multiburst (about 0.6 to 4.2 MHz) and a six-step staircase. `tools/scene_gif.py` renders the ideal picture to `docs/scene.gif` from the tile definitions (`tools/scene_render.c`). Start the tone first (`wifiscwout -e 1 -c 165 -p 70`). The first run after boot or `tlset` spends about 4.5 s building 85 tile families (95 KB of heap).
+`scene <ms> [first frame]` plays colour bars, three boxes moving at 3, 6 and 9 pixels a field (each also bouncing vertically, both fields move), a block frame counter (three rows of ten squares for hundreds, tens and ones), a patch stepping round the hue circle every 4 frames, multiburst (about 0.6 to 4.2 MHz) and a six-step staircase. `tools/scene_gif.py` renders the ideal picture to `docs/scene.gif` from the tile definitions (`tools/scene_render.c`). Start the tone first (`wifiscwout -e 1 -c 165 -p 70`). The first run after boot or `tlset` spends about 4.5 s building 85 tile families (95 KB of heap).
 
 `tl_play` builds every 24-sample group from its own tile, so moving objects cost one list rewrite per frame, not a frame table per position. Each tile family holds 32 phase variants and the player picks the one for the group's subcarrier phase from a per-phase-class offset table. Sync and burst tiles have the exact phase of their group.
 
