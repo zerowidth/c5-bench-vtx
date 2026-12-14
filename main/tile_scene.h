@@ -23,7 +23,8 @@ typedef struct {
     fam_p step[6], mb[6];
     fam_p edge[NBOX][2][NEDGE];  // [box][0 left edge, 1 right edge][offset 3..21]
     fam_p hue[NHUE];
-    sc_row_t eq, broad, blank_line, bars, sep, mbrow, stairs, lane_bg, ctr_bg;
+    sc_row_t eq, broad, blank_line, bars, mbrow, stairs, lane_bg, ctr_bg, cnt;
+    sc_row_t still[5];           // bars, mbrow, stairs, lane_bg, ctr_bg without the tear bar
     sc_row_t lane[2][NBOX], digit[5];
     int box_y[2][NBOX];          // each field's box top rows in the list now
     const fam_p *list[SC_HALVES + 1];  // each half line's row of 19 families
@@ -66,8 +67,10 @@ static void sc_line(sc_t *s, sc_row_t *r, fam_p fill)
 
 static inline int sc_tri(int i, int n) { int p = 2 * (n - 1); i %= p; return i < n ? i : p - i; }
 
-// Scene lines, as active line numbers 0..239 (the same in both fields).
-enum { Y_BARS = 0, Y_SEP = 40, Y_LANES = 48, LANE_H = 26, Y_CTR = 126, Y_DIG = 131, Y_MB = 166, Y_STAIRS = 200, Y_END = 240 };
+// Scene lines, as active line numbers 0..239 (the same in both fields). The two counter strips carry the frame number
+// in binary (CNT_BITS tiles from CNT_TILE, most significant first, white for 1); tools/frametimer.py reads them.
+enum { Y_BARS = 0, Y_CNT0 = 40, Y_LANES = 48, LANE_H = 26, Y_CTR = 126, Y_DIG = 131, Y_MB = 166, Y_STAIRS = 200,
+       Y_CNT1 = 232, Y_END = 240, CNT_H = 8, CNT_TILE = 7, CNT_BITS = 16 };
 static const int dig_rows[5][2] = {{0, 4}, {4, 13}, {13, 17}, {17, 26}, {26, 30}};  // top bar, upper posts, middle, lower, bottom
 
 // Returns 0 when out of memory.
@@ -116,7 +119,7 @@ static int sc_build(sc_t *s)
     for (int i = 0; i < TL_TILES; i++) sc_set(&s->blank_line, i, s->blank);
     sc_line(s, &s->bars, s->bar[BAR_K]);
     for (int i = 0; i < 28; i++) sc_set(&s->bars, i + 1, s->bar[i / 4]);  // bar edges on the half-line join
-    sc_line(s, &s->sep, s->grey);
+    sc_line(s, &s->cnt, s->grey);
     sc_line(s, &s->lane_bg, s->grey);
     sc_line(s, &s->ctr_bg, s->grey);
     for (int i = 9; i <= 21; i++) sc_set(&s->ctr_bg, i, s->bar[BAR_K]);
@@ -124,6 +127,8 @@ static int sc_build(sc_t *s)
     for (int i = 1; i < TL_TILES; i++) sc_set(&s->mbrow, i, s->mb[(i - 1) / 5]);
     sc_line(s, &s->stairs, s->white);
     for (int i = 0; i < 30; i++) sc_set(&s->stairs, i, s->step[i / 5]);
+    sc_row_t *st[5] = {&s->bars, &s->mbrow, &s->stairs, &s->lane_bg, &s->ctr_bg};
+    for (int k = 0; k < 5; k++) s->still[k] = *st[k];
 
     int n = 0;
     for (int fld = 0; fld < 2; fld++) {
@@ -132,8 +137,9 @@ static int sc_build(sc_t *s)
         if (fld) s->list[n++] = s->blank_line.h[1];
         for (int ln = SC_FIRST_LINE; ln < SC_FIRST_LINE + 253; ln++) {
             int y = ln - SC_FIRST_ACTIVE;
-            const sc_row_t *r = y < 0 || y >= Y_END ? &s->blank_line : y < Y_SEP ? &s->bars : y < Y_LANES ? &s->sep
-                              : y < Y_CTR ? &s->lane_bg : y < Y_MB ? &s->ctr_bg : y < Y_STAIRS ? &s->mbrow : &s->stairs;
+            const sc_row_t *r = y < 0 || y >= Y_END ? &s->blank_line : y < Y_CNT0 ? &s->bars : y < Y_LANES ? &s->cnt
+                              : y < Y_CTR ? &s->lane_bg : y < Y_MB ? &s->ctr_bg : y < Y_STAIRS ? &s->mbrow
+                              : y < Y_CNT1 ? &s->stairs : &s->cnt;
             s->list[n++] = r->h[0];
             s->list[n++] = r->h[1];
         }
@@ -157,6 +163,14 @@ static void sc_point(sc_t *s, int fld, int y0, int y1, const sc_row_t *r)
 // Rewrite the moving rows for frame fi; the boxes move every field. Fast enough for the gap at the end of a frame.
 static void sc_frame(sc_t *s, int fi)
 {
+    // a full-height bar a tile further right each frame: a frame stitched from two shows it with a step
+    int tb = fi % TL_TILES;
+    sc_row_t *st[5] = {&s->bars, &s->mbrow, &s->stairs, &s->lane_bg, &s->ctr_bg};
+    for (int k = 0; k < 5; k++) {
+        *st[k] = s->still[k];
+        sc_set(st[k], tb, s->white);
+    }
+    for (int k = 0; k < CNT_BITS; k++) sc_set(&s->cnt, CNT_TILE + k, (fi >> (CNT_BITS - 1 - k)) & 1 ? s->white : s->bar[BAR_K]);
     for (int fld = 0; fld < 2; fld++) {
         int t = 2 * fi + fld;
         for (int b = 0; b < NBOX; b++) {
