@@ -30,6 +30,9 @@ typedef struct {
     const fam_p *list[SC_HALVES + 1];  // each half line's row of 19 families
     int nfam;
     uint32_t *mem[128];
+#ifdef SC_SPECS
+    tl_tile_t spec[128];         // what each family shows, for tools/scene_render.c (kind -1: sync or blank)
+#endif
 } sc_t;
 
 static fam_p sc_new(sc_t *s)
@@ -44,6 +47,9 @@ static fam_p sc_pic(sc_t *s, int kind, tl_col_t a, tl_col_t b, float s1, float s
     tl_tile_t t = {kind, a, b, s1, s2};
     uint32_t *f = (uint32_t *)sc_new(s);
     if (f) tl_fam_pic(f, &t);
+#ifdef SC_SPECS
+    if (f) s->spec[s->nfam - 1] = t;
+#endif
     return f;
 }
 
@@ -51,6 +57,9 @@ static fam_p sc_sync(sc_t *s, int kind, int g)
 {
     uint32_t *f = (uint32_t *)sc_new(s);
     if (f) tl_fam_sync(f, kind, g);
+#ifdef SC_SPECS
+    if (f) s->spec[s->nfam - 1].kind = -1;
+#endif
     return f;
 }
 

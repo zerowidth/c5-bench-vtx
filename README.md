@@ -7,7 +7,7 @@ An ESP32-C5 that transmits an analog NTSC test scene on 5.8 GHz, as a repeatable
 
 ![The test scene](docs/scene.gif)
 
-The GIF is rendered from the scene code through a simulated transmitter and decoder, not captured over the air. Regenerate it with `python3 tools/scene_gif.py` after changing the scene.
+The GIF is rendered straight from the scene's tile definitions, the picture the C5 sets out to send, not captured over the air. Regenerate it with `python3 tools/scene_gif.py` after changing the scene.
 
 # Certification Test Example
 
