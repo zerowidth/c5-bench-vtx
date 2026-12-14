@@ -14,15 +14,18 @@ typedef struct { fam_p h[2][TL_NG]; } sc_row_t;  // a line's two half rows
 enum { BAR_W75, BAR_Y, BAR_C, BAR_G, BAR_M, BAR_R, BAR_B, BAR_K };
 enum { NBOX = 3, NEDGE = 7, BOX_W = 72, BOX_H = 20 };
 static const int box_col[NBOX] = {BAR_Y, BAR_C, BAR_M};
-static const int box_speed[NBOX] = {3, 6, 9};   // samples a frame, about pixels
+static const int box_speed[NBOX] = {3, 6, 9};   // samples a field, about pixels
+enum { NHUE = 12, HUE_FIELDS = 8 };
 
 typedef struct {
     fam_p sync, blank, s2, b3, b4, eq1, br16;
     fam_p bar[8], grey, white, lpost, rpost;
     fam_p step[6], mb[6];
     fam_p edge[NBOX][2][NEDGE];  // [box][0 left edge, 1 right edge][offset 3..21]
+    fam_p hue[NHUE];
     sc_row_t eq, broad, blank_line, bars, sep, mbrow, stairs, lane_bg, ctr_bg;
-    sc_row_t lane[NBOX], digit[5];
+    sc_row_t lane[2][NBOX], digit[5];
+    int box_y[2][NBOX];          // each field's box top rows in the list now
     const fam_p *list[SC_HALVES + 1];  // each half line's row of 19 families
     int nfam;
     uint32_t *mem[128];
@@ -95,9 +98,14 @@ static int sc_build(sc_t *s)
             s->edge[b][1][e] = sc_pic(s, TK_EDGE, c, g, 3.0f * (e + 1), 0);
         }
     }
+    for (int k = 0; k < NHUE; k++) {
+        float a = 6.2831853f * k / NHUE;
+        s->hue[k] = sc_pic(s, TK_SOLID, (tl_col_t){0.5f, 0.3f * cosf(a), 0.3f * sinf(a)}, tl_grey(0), 0, 0);
+    }
     for (int i = 0; i < s->nfam; i++)
         if (!s->mem[i]) return 0;
-    if (s->nfam != 7 + 8 + 4 + 12 + NBOX * 2 * NEDGE) return 0;
+    if (s->nfam != 7 + 8 + 4 + 12 + NBOX * 2 * NEDGE + NHUE) return 0;
+    for (int b = 0; b < NBOX; b++) s->box_y[0][b] = s->box_y[1][b] = Y_LANES + b * LANE_H;
 
     for (int g = 0; g < TL_NG; g++) {
         s->eq.h[0][g] = g == 0 ? s->sync : g == 1 ? s->eq1 : s->blank;
@@ -137,36 +145,39 @@ static int sc_build(sc_t *s)
 
 static inline int sc_half(int fld, int y) { return fld * 526 + 18 + 2 * (SC_FIRST_ACTIVE + y - SC_FIRST_LINE); }
 
-static void sc_point(sc_t *s, int y0, int y1, const sc_row_t *r)
+static void sc_point(sc_t *s, int fld, int y0, int y1, const sc_row_t *r)
 {
-    for (int fld = 0; fld < 2; fld++)
-        for (int y = y0; y < y1; y++) {
-            int h = sc_half(fld, y);
-            s->list[h] = r->h[0];
-            s->list[h + 1] = r->h[1];
-        }
+    for (int y = y0; y < y1; y++) {
+        int h = sc_half(fld, y);
+        s->list[h] = r->h[0];
+        s->list[h + 1] = r->h[1];
+    }
 }
 
-// Rewrite the moving rows for frame fi; cheap enough for the gap at the end of a frame.
+// Rewrite the moving rows for frame fi; the boxes move every field. Fast enough for the gap at the end of a frame.
 static void sc_frame(sc_t *s, int fi)
 {
-    for (int b = 0; b < NBOX; b++) {
-        sc_row_t *r = &s->lane[b];
-        *r = s->lane_bg;
-        int x = 3 * sc_tri(fi * box_speed[b] / 3, (TL_TILES * 24 - BOX_W) / 3 + 1), i0 = x / 24, e = x % 24;
-        fam_p c = s->bar[box_col[b]];
-        if (e == 0) for (int k = 0; k < 3; k++) sc_set(r, i0 + k, c);
-        else {
-            sc_set(r, i0, s->edge[b][0][e / 3 - 1]);
-            sc_set(r, i0 + 1, c);
-            sc_set(r, i0 + 2, c);
-            sc_set(r, i0 + 3, s->edge[b][1][e / 3 - 1]);
+    for (int fld = 0; fld < 2; fld++) {
+        int t = 2 * fi + fld;
+        for (int b = 0; b < NBOX; b++) {
+            sc_row_t *r = &s->lane[fld][b];
+            *r = s->lane_bg;
+            int x = 3 * sc_tri(t * box_speed[b] / 3, (TL_TILES * 24 - BOX_W) / 3 + 1), i0 = x / 24, e = x % 24;
+            fam_p c = s->bar[box_col[b]];
+            if (e == 0) for (int k = 0; k < 3; k++) sc_set(r, i0 + k, c);
+            else {
+                sc_set(r, i0, s->edge[b][0][e / 3 - 1]);
+                sc_set(r, i0 + 1, c);
+                sc_set(r, i0 + 2, c);
+                sc_set(r, i0 + 3, s->edge[b][1][e / 3 - 1]);
+            }
+            int lane = Y_LANES + b * LANE_H, yb = lane + sc_tri(t / 4 + 2 * b, LANE_H - BOX_H + 1);
+            sc_point(s, fld, s->box_y[fld][b], s->box_y[fld][b] + BOX_H, &s->lane_bg);
+            sc_point(s, fld, yb, yb + BOX_H, r);
+            s->box_y[fld][b] = yb;
         }
-        int lane = Y_LANES + b * LANE_H, yb = lane + sc_tri(fi / 4 + 2 * b, LANE_H - BOX_H + 1);
-        sc_point(s, lane, lane + LANE_H, &s->lane_bg);
-        sc_point(s, yb, yb + BOX_H, r);
     }
-    // frame number on 7-segment digits: bits a b c d e f g
+    // frame number on 7-segment digits (bits a b c d e f g), beside a patch stepping round the hue circle
     static const uint8_t seg[10] = {0x7e, 0x30, 0x6d, 0x79, 0x33, 0x5b, 0x5f, 0x70, 0x7f, 0x7b};
     int num = fi % 10000;
     for (int k = 0; k < 5; k++) s->digit[k] = s->ctr_bg;
@@ -180,5 +191,9 @@ static void sc_frame(sc_t *s, int fi)
                           {D ? W : E ? L : K, D ? W : C ? R : K}};
         for (int k = 0; k < 5; k++) { sc_set(&s->digit[k], il, lr[k][0]); sc_set(&s->digit[k], il + 1, lr[k][1]); }
     }
-    for (int k = 0; k < 5; k++) sc_point(s, Y_DIG + dig_rows[k][0], Y_DIG + dig_rows[k][1], &s->digit[k]);
+    fam_p hue = s->hue[(2 * fi / HUE_FIELDS) % NHUE];
+    for (int k = 0; k < 5; k++)
+        for (int i = 24; i < 28; i++) sc_set(&s->digit[k], i, hue);
+    for (int fld = 0; fld < 2; fld++)
+        for (int k = 0; k < 5; k++) sc_point(s, fld, Y_DIG + dig_rows[k][0], Y_DIG + dig_rows[k][1], &s->digit[k]);
 }

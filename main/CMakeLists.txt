@@ -12,3 +12,6 @@ endif()
 idf_component_register(SRCS "${srcs}"
                     PRIV_REQUIRES bt
                     INCLUDE_DIRS ".")
+
+# sc_frame() runs in the gap at the end of each frame, too short at the default -Og
+set_source_files_properties(cmd_scene.c PROPERTIES COMPILE_OPTIONS "-O2")
