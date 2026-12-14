@@ -6,7 +6,7 @@
 #define SC_HALVES 1050
 #define SC_FIRST_LINE 10    // first line with an hsync
 #define SC_FIRST_ACTIVE 21
-#define SC_GAP 5            // last half lines of a frame left unplayed (blank lines 261, 262): the time sc_frame() runs in
+#define SC_GAP 2            // last half lines of a frame (line 525) left to cmd_scene, which writes its hsync and runs sc_frame()
 
 typedef const uint32_t *fam_p;
 typedef struct { fam_p h[2][TL_NG]; } sc_row_t;  // a line's two half rows
@@ -120,6 +120,8 @@ static int sc_build(sc_t *s)
     int n = 0;
     for (int fld = 0; fld < 2; fld++) {
         for (int i = 0; i < 18; i++) s->list[n++] = (i >= 6 && i < 12 ? &s->broad : &s->eq)->h[0];
+        // the second field's vsync starts mid-line, so its lines start one half later
+        if (fld) s->list[n++] = s->blank_line.h[1];
         for (int ln = SC_FIRST_LINE; ln < SC_FIRST_LINE + 253; ln++) {
             int y = ln - SC_FIRST_ACTIVE;
             const sc_row_t *r = y < 0 || y >= Y_END ? &s->blank_line : y < Y_SEP ? &s->bars : y < Y_LANES ? &s->sep
@@ -127,13 +129,13 @@ static int sc_build(sc_t *s)
             s->list[n++] = r->h[0];
             s->list[n++] = r->h[1];
         }
-        s->list[n++] = s->blank_line.h[0];
+        if (!fld) s->list[n++] = s->blank_line.h[0];
     }
     s->list[n] = s->list[0];
     return n == SC_HALVES;
 }
 
-static inline int sc_half(int fld, int y) { return fld * 525 + 18 + 2 * (SC_FIRST_ACTIVE + y - SC_FIRST_LINE); }
+static inline int sc_half(int fld, int y) { return fld * 526 + 18 + 2 * (SC_FIRST_ACTIVE + y - SC_FIRST_LINE); }
 
 static void sc_point(sc_t *s, int y0, int y1, const sc_row_t *r)
 {

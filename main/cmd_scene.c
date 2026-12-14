@@ -13,6 +13,8 @@
 extern void tl_play(const fam_p *const *list, const fam_p *const *end, volatile uint32_t *reg, uint32_t hi, uint32_t passes,
                     const uint32_t *off_row, const uint32_t *off_base);
 
+#define TL_CALL_CYCLES 35  // from the tl_play call to its first store
+
 static sc_t scene;
 static int scene_ok;
 
@@ -66,22 +68,35 @@ static int cmd_scene(int argc, char **argv)
     int nf = (int)(ms * 240000.0 / frame_c) + 1;
     uint32_t a0 = TONE_A, fr0 = TONE_F, hi = a0 & ~0x3ffu;
     TONE_F = fr0 & ~3u;
+    uint32_t tip = hi | (tl_level(-40) & 0x3ffu), blank = hi | (tl_level(0) & 0x3ffu);
     int late = 0;
+    uint32_t work = 0;
+    sc_frame(&scene, f0);
     portDISABLE_INTERRUPTS();
-    uint32_t c0 = esp_cpu_get_cycle_count();
+    uint32_t c0 = esp_cpu_get_cycle_count() + 1000;
     for (int i = 0; i < nf; i++) {
-        sc_frame(&scene, f0 + i);
         uint32_t due = c0 + (uint32_t)(uint64_t)llround(i * frame_c);
         if (i && (int32_t)(esp_cpu_get_cycle_count() - due) > 0) late++;
         while ((int32_t)(esp_cpu_get_cycle_count() - due) < 0) {
         }
-        // frame i starts on half line 1050 i, so its phase class is 2 i mod 4
+        // frame i starts on half line 1050 i, so its phase class is 2 i mod 4; tl_play plays up to end - 2
         tl_play(scene.list, scene.list + SC_HALVES - SC_GAP + 1, &TONE_A, hi, 1, tl_off[(2 * i) & 3], tl_off[0]);
+        uint32_t sync = due + (uint32_t)llround((SC_HALVES - SC_GAP) * (double)tl_cfg.hl) + TL_CALL_CYCLES;
+        while ((int32_t)(esp_cpu_get_cycle_count() - sync) < 0) {
+        }
+        TONE_A = tip;
+        while ((int32_t)(esp_cpu_get_cycle_count() - sync) < 1128) {  // 4.7 us
+        }
+        TONE_A = blank;
+        sc_frame(&scene, f0 + i + 1);
+        uint32_t w = esp_cpu_get_cycle_count() - sync;
+        if (w > work) work = w;
     }
     portENABLE_INTERRUPTS();
     TONE_A = a0; TONE_F = fr0;
     vTaskDelay(pdMS_TO_TICKS(50));
-    printf("scene: %d frames, %d late, %d families, free heap %u\n", nf, late, scene.nfam, (unsigned)esp_get_free_heap_size());
+    printf("scene: %d frames, %d late, gap work %u us, %d families, free heap %u\n", nf, late, (unsigned)(work / 240),
+           scene.nfam, (unsigned)esp_get_free_heap_size());
     return 0;
 }
 

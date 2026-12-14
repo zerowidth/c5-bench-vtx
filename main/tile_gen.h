@@ -81,6 +81,8 @@ static float tl_sync_ire(int kind, float us, float th)
     return 0;
 }
 
+static inline int tl_level(float ire) { return (int)lrintf((tl_cfg.base + ire * tl_cfg.wpi) * 0.25f); }
+
 static uint32_t tl_word3(const float *ire3, float *err)
 {
     uint32_t w = 0;
