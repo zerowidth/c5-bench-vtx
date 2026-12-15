@@ -48,7 +48,7 @@ Estimated output, taking backoff 0 as the datasheet's 18 dBm typical for 5 GHz 8
 | 40 | ~8 | ~6 |
 | 60 (default) | ~3 | ~2 |
 | 80 | ~-2 | ~0.6 |
- It starts broadcasting as soon as it's powered, on R1 at first. The on/off state, channel and backoff are saved in flash and used after a reboot, so a board left off with `tx off` stays off. The console keeps working while it broadcasts, but typed text isn't echoed until Enter.
+ It starts broadcasting as soon as it's powered, on R1 at first. The on/off state, channel and backoff are saved in flash and used after a reboot, so a board left off with `tx off` stays off. The console keeps working while it broadcasts; there's no line editing beyond backspace.
 
 `help` lists the rest, which are for working on the transmitter: `scene <ms>` plays the scene in the foreground and reports its frame timing, and `tlcal` and `tlset` measure and set the timing model.
 

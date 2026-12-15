@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 #include "esp_console.h"
 #include "esp_cpu.h"
 #include "esp_phy_cert_test.h"
@@ -10,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal/usb_serial_jtag_ll.h"
+#include "driver/usb_serial_jtag.h"
 #include "tile_scene.h"
 
 #define TONE_A (*(volatile uint32_t *)0x600a041cu)
@@ -85,17 +87,41 @@ static void shift_scene(int dq)
 static char line[128];
 static int line_n;
 
+// Echoes straight into the USB FIFO, so it works with interrupts off.
+static void echo(const char *t, int n)
+{
+    if (usb_serial_jtag_ll_txfifo_writable()) {
+        usb_serial_jtag_ll_write_txfifo((const uint8_t *)t, n);
+        usb_serial_jtag_ll_txfifo_flush();
+    }
+}
+
+// The console's VFS drops output while it thinks the host is gone, which it decides from USB SOF checks in the tick
+// interrupt, so it does after a stretch with interrupts off. It also drops output when the FIFO is still busy with the
+// echo. Let a few ticks run and the echo go out before a command prints.
+static void wait_console(void)
+{
+    for (int i = 0; i < 20 && !usb_serial_jtag_is_connected(); i++) vTaskDelay(1);
+    uint32_t t0 = esp_cpu_get_cycle_count();
+    while (!usb_serial_jtag_ll_txfifo_writable() && esp_cpu_get_cycle_count() - t0 < 240000 * 20) {
+    }
+}
+
 static bool take_input(void)
 {
     uint8_t buf[64];
     int n = usb_serial_jtag_ll_read_rxfifo(buf, sizeof buf);
     for (int i = 0; i < n; i++) {
         if (buf[i] == '\r' || buf[i] == '\n') {
+            echo("\r\n", 2);
             if (line_n) return true;
+            echo("vtx> ", 5);
         } else if ((buf[i] == 8 || buf[i] == 127) && line_n) {
             line_n--;
+            echo("\b \b", 3);
         } else if (buf[i] >= ' ' && line_n < (int)sizeof line - 1) {
             line[line_n++] = buf[i];
+            echo((const char *)&buf[i], 1);
         }
     }
     return false;
@@ -203,15 +229,20 @@ static int offset_words(int mhz) { return (int)lrintf((mhz - (5000 + 5 * wifi_ch
 static void bc_task(void *arg)
 {
     int frame = 0, tone_mhz = 0, tone_backoff = -1;
+    printf("vtx> ");
+    fflush(stdout);
     for (;;) {
-        if (!bc.on) {
-            if (tone_mhz) { esp_phy_wifi_tx_tone(0, wifi_channel(tone_mhz), 0); tone_mhz = 0; }
-            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-            continue;
-        }
         int mhz = bc.mhz, backoff = bc.backoff, late;
         uint32_t work;
-        if (!ensure_scene()) { bc.on = false; continue; }
+        if (bc.on && !ensure_scene()) bc.on = false;
+        if (!bc.on) {
+            if (tone_mhz) { esp_phy_wifi_tx_tone(0, wifi_channel(tone_mhz), 0); tone_mhz = 0; }
+            if (!(usb_serial_jtag_ll_rxfifo_data_available() && take_input())) {
+                vTaskDelay(pdMS_TO_TICKS(10));
+                continue;
+            }
+            goto run;
+        }
         if (mhz != tone_mhz || backoff != tone_backoff) {
             if (tone_mhz) esp_phy_wifi_tx_tone(0, wifi_channel(tone_mhz), 0);
             esp_phy_wifi_tx_tone(1, wifi_channel(mhz), backoff);
@@ -220,15 +251,17 @@ static void bc_task(void *arg)
         }
         shift_scene(offset_words(mhz));
         frame += play(frame, -1, true, &late, &work);
+    run:
         line[line_n] = 0;
         line_n = 0;
-        printf("%s\n", line);
         int ret;
+        wait_console();
         esp_err_t err = esp_console_run(line, &ret);
         if (err == ESP_ERR_NOT_FOUND) printf("Unrecognized command\n");
         else if (err == ESP_OK && ret) printf("Command returned non-zero error code: 0x%x\n", ret);
+        printf("vtx> ");
         fflush(stdout);
-        vTaskDelay(pdMS_TO_TICKS(20));
+        fsync(fileno(stdout));  // sends the prompt, which has no newline to flush it
     }
 }
 
@@ -238,8 +271,8 @@ static void tx_status(void)
            offset_words(bc.mhz), bc.backoff);
 }
 
-// tx [on|off] [channel] [backoff] [force]: broadcast the scene in the background. While it's on, typed lines run between
-// frames (with no echo until Enter); a command that blocks keeps it off the air.
+// tx [on|off] [channel] [backoff] [force]: broadcast the scene in the background. Commands run in the broadcast task
+// between frames, so a command that blocks keeps it off the air.
 enum { MIN_BACKOFF = 20 };
 
 static int cmd_tx(int argc, char **argv)
@@ -268,8 +301,6 @@ static int cmd_tx(int argc, char **argv)
     }
     bc.on = on;
     bc_save();
-    if (!bc.task) xTaskCreate(bc_task, "bc", 6144, NULL, 1, &bc.task);
-    xTaskNotifyGive(bc.task);
     tx_status();
     return 0;
 }
