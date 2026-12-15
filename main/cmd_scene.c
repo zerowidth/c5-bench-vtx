@@ -142,17 +142,18 @@ static int play(int f0, int nf, bool stop_on_input, int *late, uint32_t *work)
 // Broadcast in the background: the task plays the scene until a command line is typed, runs it, then resumes where
 // it stopped.
 static struct {
-    volatile bool on;
+    volatile bool on;  // starts on, so a board broadcasts as soon as it's plugged in
     volatile int mhz, backoff;
     TaskHandle_t task;
-} bc = {.mhz = 5658, .backoff = 60};  // R1, about 2 mW
+} bc = {.on = true, .mhz = 5658, .backoff = 60};  // R1, about 2 mW
 
-// The last channel and backoff set with tx survive a reboot.
+// tx's last state, channel and backoff survive a reboot.
 static void bc_load(void)
 {
     nvs_handle_t h;
     if (nvs_open("vtx", NVS_READONLY, &h) != ESP_OK) return;
     int32_t v;
+    if (nvs_get_i32(h, "on", &v) == ESP_OK) bc.on = v;
     if (nvs_get_i32(h, "mhz", &v) == ESP_OK) bc.mhz = v;
     if (nvs_get_i32(h, "backoff", &v) == ESP_OK) bc.backoff = v;
     nvs_close(h);
@@ -162,6 +163,7 @@ static void bc_save(void)
 {
     nvs_handle_t h;
     if (nvs_open("vtx", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_i32(h, "on", bc.on);
     nvs_set_i32(h, "mhz", bc.mhz);
     nvs_set_i32(h, "backoff", bc.backoff);
     nvs_commit(h);
@@ -300,4 +302,5 @@ void register_scene_cmd(void)
         { .command = "tx", .help = "tx [on|off] [channel: R1, F4, ... or MHz] [backoff 20-80, under 20 needs 'force'] [force]", .func = cmd_tx },
     };
     for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));
+    xTaskCreate(bc_task, "bc", 6144, NULL, 1, &bc.task);
 }

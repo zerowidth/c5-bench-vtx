@@ -17,13 +17,13 @@ void app_main(void)
     esp_console_dev_usb_serial_jtag_config_t usbjtag_config = ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_console_new_repl_usb_serial_jtag(&usbjtag_config, &repl_config, &repl));
 
-    esp_console_register_help_command();
-    register_scene_cmd();
-
-    // librftest needs the Wi-Fi power domain up before its tone commands work
+    // librftest needs the Wi-Fi power domain up before tx can start the tone
     esp_wifi_power_domain_on();
     esp_phy_rftest_config(1);
     esp_phy_rftest_init();
+
+    esp_console_register_help_command();
+    register_scene_cmd();
 
     uint8_t mac[6];
     esp_efuse_mac_get_default(mac);
