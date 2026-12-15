@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,6 +9,9 @@
 #include "esp_phy_cert_test.h"
 #include "esp_system.h"
 #include "nvs.h"
+#include "esp_mac.h"
+#include "esp_timer.h"
+#include "driver/temperature_sensor.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal/usb_serial_jtag_ll.h"
@@ -173,6 +177,11 @@ static struct {
     TaskHandle_t task;
 } bc = {.on = true, .mhz = 5658, .backoff = 60};  // R1, about 2 mW
 
+static struct {
+    int64_t on_since;  // us, when the current broadcast started
+    int frames, late;  // of the current broadcast
+} st;
+
 // tx's last state, channel and backoff survive a reboot.
 static void bc_load(void)
 {
@@ -250,7 +259,10 @@ static void bc_task(void *arg)
             tone_backoff = backoff;
         }
         shift_scene(offset_words(mhz));
-        frame += play(frame, -1, true, &late, &work);
+        int nf = play(frame, -1, true, &late, &work);
+        frame += nf;
+        st.frames += nf;
+        st.late += late;
     run:
         line[line_n] = 0;
         line_n = 0;
@@ -265,10 +277,45 @@ static void bc_task(void *arg)
     }
 }
 
+static temperature_sensor_handle_t tsens;
+
+static void print_duration(const char *label, int64_t us)
+{
+    int s = (int)(us / 1000000);
+    if (s >= 3600) printf("%s%dh%02dm", label, s / 3600, s / 60 % 60);
+    else printf("%s%dm%02ds", label, s / 60, s % 60);
+}
+
 static void tx_status(void)
 {
-    printf("tx %s, %d MHz (Wi-Fi channel %d %+d words), backoff %d\n", bc.on ? "on" : "off", bc.mhz, wifi_channel(bc.mhz),
-           offset_words(bc.mhz), bc.backoff);
+    if (bc.on) {
+        print_duration("broadcast  on for ", esp_timer_get_time() - st.on_since);
+        printf(", %d frames, %d late\n", st.frames, st.late);
+    } else {
+        printf("broadcast  off\n");
+    }
+    printf("channel    ");
+    int named = 0;
+    for (int b = 0; b < 6; b++)
+        for (int n = 0; n < 8; n++)
+            if (band_mhz[b][n] == bc.mhz) printf("%s%c%d", named++ ? "/" : "", bands[b], n + 1);
+    printf("%s%d MHz (Wi-Fi channel %d %+d NCO words)\n", named ? ", " : "", bc.mhz, wifi_channel(bc.mhz), offset_words(bc.mhz));
+    // backoff 0 taken as the datasheet's 18 dBm, so only an estimate
+    printf("power      backoff %d, about %.1f mW\n", bc.backoff, powf(10, (18 - bc.backoff / 4.0f) / 10));
+    float t;
+    printf("chip       ");
+    if (tsens && temperature_sensor_get_celsius(tsens, &t) == ESP_OK) printf("%.0f C, ", t);
+    print_duration("up ", esp_timer_get_time());
+    printf(", %u KB heap free\n", (unsigned)esp_get_free_heap_size() / 1024);
+    uint8_t m[6];
+    esp_read_mac(m, ESP_MAC_BASE);
+    printf("board      MAC %02X:%02X:%02X:%02X:%02X:%02X\n", m[0], m[1], m[2], m[3], m[4], m[5]);
+}
+
+static int cmd_status(int argc, char **argv)
+{
+    tx_status();
+    return 0;
 }
 
 // tx [on|off] [channel] [backoff] [force]: broadcast the scene in the background. Commands run in the broadcast task
@@ -299,6 +346,10 @@ static int cmd_tx(int argc, char **argv)
         }
         bc.backoff = b;
     }
+    if (on && !bc.on) {
+        st.on_since = esp_timer_get_time();
+        st.frames = st.late = 0;
+    }
     bc.on = on;
     bc_save();
     tx_status();
@@ -326,11 +377,15 @@ static int cmd_scene(int argc, char **argv)
 void register_scene_cmd(void)
 {
     bc_load();
+    temperature_sensor_config_t tc = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);
+    if (temperature_sensor_install(&tc, &tsens) != ESP_OK || temperature_sensor_enable(tsens) != ESP_OK) tsens = NULL;
     static const esp_console_cmd_t cmds[] = {
         { .command = "tx", .hint = "[on|off] [channel] [backoff] [force]",
           .help = "Broadcast the test scene in the background; returns at once. Channel is R1, F4, ... or MHz. Backoff is "
                   "20 to 80 in 0.25 dB steps (default 60); under 20 needs 'force'. Settings and on/off survive a reboot. "
-                  "With no arguments, shows the state.", .func = cmd_tx },
+                  "With no arguments, shows the status.", .func = cmd_tx },
+        { .command = "status", .help = "Show the broadcast state, channel, power, chip temperature and uptime.",
+          .func = cmd_status },
         { .command = "scene", .hint = "[ms=5000] [first frame]",
           .help = "Play the scene in the foreground on tx's channel for ms (console blocked), then print frame timing. "
                   "tx must be off.", .func = cmd_scene },

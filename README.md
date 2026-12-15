@@ -35,6 +35,7 @@ tx F4 60        change channel and power while broadcasting
 tx 5745         any frequency in MHz from 5150 to 5950
 tx off          stop
 tx              show the state
+status          state, channel, power, chip temperature, uptime and MAC
 ```
 
 Channels are band and number (A, B, E, F, R or L, 1 to 8) or MHz. The optional last number is the PHY's power backoff, in 0.25 dB steps (default 60, roughly 2 mW). Below 20 needs `force` on the end (`tx R1 0 force`), because a continuous carrier at that power overheats the C5 within a minute.
