@@ -6,6 +6,7 @@
 #include "esp_cpu.h"
 #include "esp_phy_cert_test.h"
 #include "esp_system.h"
+#include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal/usb_serial_jtag_ll.h"
@@ -144,7 +145,28 @@ static struct {
     volatile bool on;
     volatile int mhz, backoff;
     TaskHandle_t task;
-} bc = {.mhz = 5658, .backoff = 40};
+} bc = {.mhz = 5658, .backoff = 40};  // R1
+
+// The last channel and backoff set with tx survive a reboot.
+static void bc_load(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("vtx", NVS_READONLY, &h) != ESP_OK) return;
+    int32_t v;
+    if (nvs_get_i32(h, "mhz", &v) == ESP_OK) bc.mhz = v;
+    if (nvs_get_i32(h, "backoff", &v) == ESP_OK) bc.backoff = v;
+    nvs_close(h);
+}
+
+static void bc_save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("vtx", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_i32(h, "mhz", bc.mhz);
+    nvs_set_i32(h, "backoff", bc.backoff);
+    nvs_commit(h);
+    nvs_close(h);
+}
 
 static const char *const bands = "ABEFRL";
 static const int band_mhz[6][8] = {
@@ -243,6 +265,7 @@ static int cmd_tx(int argc, char **argv)
         bc.backoff = b;
     }
     bc.on = on;
+    bc_save();
     if (!bc.task) xTaskCreate(bc_task, "bc", 6144, NULL, 1, &bc.task);
     xTaskNotifyGive(bc.task);
     tx_status();
@@ -269,6 +292,7 @@ static int cmd_scene(int argc, char **argv)
 
 void register_scene_cmd(void)
 {
+    bc_load();
     static const esp_console_cmd_t cmds[] = {
         { .command = "tlcal", .help = "tlcal [halves]", .func = cmd_tlcal },
         { .command = "tlset", .help = "tlset [hl gap dw base wpi burst]", .func = cmd_tlset },
