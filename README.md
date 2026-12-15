@@ -37,7 +37,18 @@ tx off          stop
 tx              show the state
 ```
 
-Channels are band and number (A, B, E, F, R or L, 1 to 8) or MHz. The optional last number is the PHY's power backoff, in 0.25 dB steps (default 60, roughly 2 mW). Below 20 needs `force` on the end (`tx R1 0 force`), because a continuous carrier at that power overheats the C5 within a minute. It starts broadcasting as soon as it's powered, on R1 at first. The on/off state, channel and backoff are saved in flash and used after a reboot, so a board left off with `tx off` stays off. The console keeps working while it broadcasts, but typed text isn't echoed until Enter.
+Channels are band and number (A, B, E, F, R or L, 1 to 8) or MHz. The optional last number is the PHY's power backoff, in 0.25 dB steps (default 60, roughly 2 mW). Below 20 needs `force` on the end (`tx R1 0 force`), because a continuous carrier at that power overheats the C5 within a minute.
+
+Estimated output, taking backoff 0 as the datasheet's 18 dBm typical for 5 GHz 802.11a (ESP32-C5 datasheet, Table 6-8). Not measured: the CW tone, the scene's NCO amplitude and the board's antenna path can each move it a few dB.
+
+| backoff | dBm | mW |
+| --- | --- | --- |
+| 0 | ~18 | ~60 |
+| 20 | ~13 | ~20 |
+| 40 | ~8 | ~6 |
+| 60 (default) | ~3 | ~2 |
+| 80 | ~-2 | ~0.6 |
+ It starts broadcasting as soon as it's powered, on R1 at first. The on/off state, channel and backoff are saved in flash and used after a reboot, so a board left off with `tx off` stays off. The console keeps working while it broadcasts, but typed text isn't echoed until Enter.
 
 `help` lists the rest, which are for working on the transmitter: `scene <ms>` plays the scene in the foreground and reports its frame timing, and `tlcal` and `tlset` measure and set the timing model.
 
