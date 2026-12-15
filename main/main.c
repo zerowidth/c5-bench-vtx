@@ -1,14 +1,10 @@
-// Console for the bench VTX: ESP-IDF's PHY test commands plus the NTSC transmitters (tx, scene, ntx, ...).
+// Console for the bench VTX: tx broadcasts the test scene; scene, tlcal and tlset are for working on its timing.
 #include "sdkconfig.h"
 #include "nvs_flash.h"
 #include "esp_console.h"
 #include "esp_mac.h"
 #include "esp_phy_cert_test.h"
-#include "cmd_system.h"
-#include "cmd_phy.h"
 
-void register_fm_cmd(void);
-void register_ntsc_cmd(void);
 void register_scene_cmd(void);
 
 void app_main(void)
@@ -21,10 +17,7 @@ void app_main(void)
     esp_console_dev_usb_serial_jtag_config_t usbjtag_config = ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_console_new_repl_usb_serial_jtag(&usbjtag_config, &repl_config, &repl));
 
-    register_system();
-    register_phy_cmd();
-    register_fm_cmd();
-    register_ntsc_cmd();
+    esp_console_register_help_command();
     register_scene_cmd();
 
     // librftest needs the Wi-Fi power domain up before its tone commands work

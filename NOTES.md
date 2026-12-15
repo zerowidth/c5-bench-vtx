@@ -1,6 +1,6 @@
 # Development notes
 
-How the transmitter came to be, oldest first.
+How the transmitter came to be, oldest first. The firmware now only has `tx`, `scene`, `tlcal` and `tlset`; the earlier commands below (`wifiscwout`, `ntx`, `ntbounce`, the FM tests) are in the history before the console was trimmed.
 
 Started from ESP-IDF v6.1 `examples/phy/cert_test` built for esp32c5 (console on USB-Serial/JTAG). Test board: MAC 10:bd:a3:c7:fa:48, `/dev/cu.usbmodem11201`.
 

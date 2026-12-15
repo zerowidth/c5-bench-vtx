@@ -1,5 +1,5 @@
-idf_component_register(SRCS "main.c" "cmd_phy.c" "cmd_fm.c" "cmd_ntsc.c" "ntsc_tx.S" "cmd_scene.c" "tile_tx.S"
-                       PRIV_REQUIRES bt
+idf_component_register(SRCS "main.c" "cmd_scene.c" "tile_tx.S"
+                       PRIV_REQUIRES console esp_phy esp_wifi nvs_flash esp_driver_usb_serial_jtag
                        INCLUDE_DIRS ".")
 
 # sc_frame() runs in the gap at the end of each frame, too short at the default -Og

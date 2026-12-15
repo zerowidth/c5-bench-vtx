@@ -138,20 +138,6 @@ static int play(int f0, int nf, bool stop_on_input, int *late, uint32_t *work)
     return i;
 }
 
-// scene <ms> [first frame=0]: play the tile scene with interrupts off. Start the tone first (wifiscwout).
-static int cmd_scene(int argc, char **argv)
-{
-    int ms = argc > 1 ? atoi(argv[1]) : 5000, f0 = argc > 2 ? atoi(argv[2]) : 0, late;
-    uint32_t work;
-    if (!ensure_scene()) return 1;
-    shift_scene(0);
-    int nf = play(f0, (int)(ms * 240000.0 / (SC_HALVES * tl_cfg.hl)) + 1, false, &late, &work);
-    vTaskDelay(pdMS_TO_TICKS(50));
-    printf("scene: %d frames, %d late, gap work %u us, %d families, free heap %u\n", nf, late, (unsigned)(work / 240),
-           scene.nfam, (unsigned)esp_get_free_heap_size());
-    return 0;
-}
-
 // Broadcast in the background: the task plays the scene until a command line is typed, runs it, then resumes where
 // it stopped.
 static struct {
@@ -260,6 +246,24 @@ static int cmd_tx(int argc, char **argv)
     if (!bc.task) xTaskCreate(bc_task, "bc", 6144, NULL, 1, &bc.task);
     xTaskNotifyGive(bc.task);
     tx_status();
+    return 0;
+}
+
+// scene <ms> [first frame=0]: play the scene in the foreground with interrupts off, on tx's channel and backoff, and
+// print its timing.
+static int cmd_scene(int argc, char **argv)
+{
+    if (bc.on) { printf("stop tx first\n"); return 1; }
+    int ms = argc > 1 ? atoi(argv[1]) : 5000, f0 = argc > 2 ? atoi(argv[2]) : 0, late;
+    uint32_t work;
+    if (!ensure_scene()) return 1;
+    shift_scene(offset_words(bc.mhz));
+    esp_phy_wifi_tx_tone(1, wifi_channel(bc.mhz), bc.backoff);
+    int nf = play(f0, (int)(ms * 240000.0 / (SC_HALVES * tl_cfg.hl)) + 1, false, &late, &work);
+    esp_phy_wifi_tx_tone(0, wifi_channel(bc.mhz), 0);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    printf("scene: %d frames, %d late, gap work %u us, %d families, free heap %u\n", nf, late, (unsigned)(work / 240),
+           scene.nfam, (unsigned)esp_get_free_heap_size());
     return 0;
 }
 
