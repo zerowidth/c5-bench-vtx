@@ -13,14 +13,14 @@ Any ESP32-C5 board with USB (tested on a Seeed XIAO ESP32-C5) and a 5.8 GHz ante
 ## Setup
 
 - ESP-IDF v6.1, installed under `~/.espressif` (the tasks source `~/.espressif/tools/activate_idf_v6.1.sh`).
-- [mise](https://mise.jdx.dev) for the tasks below.
+- [mise](https://mise.jdx.dev) for the tasks below, and picocom for the console (`brew install picocom`).
 
 ## Tasks
 
 ```bash
 mise run build     # build the firmware
 mise run flash     # build and flash the C5
-mise run console   # open the console (Ctrl-] to quit)
+mise run console   # open the console in picocom (Ctrl-A Ctrl-X to quit)
 mise run gif       # regenerate docs/scene.gif after changing the scene
 ```
 

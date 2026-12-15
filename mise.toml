@@ -14,9 +14,9 @@ shell = "bash -c"
 run = '{{vars.idf}} {{vars.port}} idf.py -p "$port" flash'
 
 [tasks.console]
-description = "Open the C5's console (Ctrl-] to quit); try 'tx on R1' and 'help'"
+description = "Open the C5's console in picocom (Ctrl-A Ctrl-X to quit); try 'tx on R1' and 'help'"
 shell = "bash -c"
-run = '{{vars.idf}} {{vars.port}} idf.py -p "$port" monitor'
+run = 'port=$(~/.espressif/tools/python/v6.1/venv/bin/python tools/port.py) || exit 1; exec picocom -q --noreset --imap lfcrlf "$port"'
 
 [tasks.gif]
 description = "Render docs/scene.gif from the scene code (needs a C compiler and pillow)"
