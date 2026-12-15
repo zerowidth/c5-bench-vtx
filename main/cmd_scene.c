@@ -228,10 +228,14 @@ static void tx_status(void)
            offset_words(bc.mhz), bc.backoff);
 }
 
-// tx [on|off] [channel] [backoff]: broadcast the scene in the background. While it's on, typed lines run between
+// tx [on|off] [channel] [backoff] [force]: broadcast the scene in the background. While it's on, typed lines run between
 // frames (with no echo until Enter); a command that blocks keeps it off the air.
+enum { MIN_BACKOFF = 20 };
+
 static int cmd_tx(int argc, char **argv)
 {
+    bool force = argc > 1 && !strcasecmp(argv[argc - 1], "force");
+    if (force) argc--;
     int i = 1;
     bool on = bc.on;
     if (i < argc && !strcasecmp(argv[i], "on")) { on = true; i++; }
@@ -245,6 +249,11 @@ static int cmd_tx(int argc, char **argv)
     if (i < argc) {
         int b = atoi(argv[i]);
         if (b < 0 || b > 80) { printf("backoff is 0 to 80 (0.25 dB steps)\n"); return 1; }
+        // a continuous carrier at high power overheats the C5 within a minute
+        if (b < MIN_BACKOFF && !force) {
+            printf("backoff under %d overheats the C5; add 'force' to use it anyway\n", MIN_BACKOFF);
+            return 1;
+        }
         bc.backoff = b;
     }
     bc.on = on;
@@ -260,7 +269,7 @@ void register_scene_cmd(void)
         { .command = "tlcal", .help = "tlcal [halves]", .func = cmd_tlcal },
         { .command = "tlset", .help = "tlset [hl gap dw base wpi burst]", .func = cmd_tlset },
         { .command = "scene", .help = "scene <ms> [first frame]", .func = cmd_scene },
-        { .command = "tx", .help = "tx [on|off] [channel: R1, F4, ... or MHz] [backoff 0-80]", .func = cmd_tx },
+        { .command = "tx", .help = "tx [on|off] [channel: R1, F4, ... or MHz] [backoff 20-80, under 20 needs 'force'] [force]", .func = cmd_tx },
     };
     for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));
 }
