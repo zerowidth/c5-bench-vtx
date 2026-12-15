@@ -145,7 +145,7 @@ static struct {
     volatile bool on;
     volatile int mhz, backoff;
     TaskHandle_t task;
-} bc = {.mhz = 5658, .backoff = 40};  // R1
+} bc = {.mhz = 5658, .backoff = 60};  // R1, about 2 mW
 
 // The last channel and backoff set with tx survive a reboot.
 static void bc_load(void)

@@ -37,7 +37,7 @@ tx off          stop
 tx              show the state
 ```
 
-Channels are band and number (A, B, E, F, R or L, 1 to 8) or MHz. The optional last number is the PHY's power backoff, in 0.25 dB steps (default 40, roughly 6 mW). Below 20 needs `force` on the end (`tx R1 0 force`), because a continuous carrier at that power overheats the C5 within a minute. The channel and backoff are saved in flash and used after a reboot. The console keeps working while it broadcasts, but typed text isn't echoed until Enter.
+Channels are band and number (A, B, E, F, R or L, 1 to 8) or MHz. The optional last number is the PHY's power backoff, in 0.25 dB steps (default 60, roughly 2 mW). Below 20 needs `force` on the end (`tx R1 0 force`), because a continuous carrier at that power overheats the C5 within a minute. The channel and backoff are saved in flash and used after a reboot. The console keeps working while it broadcasts, but typed text isn't echoed until Enter.
 
 `help` lists the rest, which are for working on the transmitter: `scene <ms>` plays the scene in the foreground and reports its frame timing, and `tlcal` and `tlset` measure and set the timing model.
 
