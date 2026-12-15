@@ -1,14 +1,13 @@
 """Backoff sweep with the C5 receiver's gain held fixed. Needs the P4 (iqcap.py's console helpers) and the test C5."""
-import sys, time, importlib.util, math, serial
-sys.path.insert(0, "/Users/nathan/Documents/projects/fpv/tools") if False else None
-spec = importlib.util.spec_from_file_location("iqcap", "/Users/nathan/Documents/projects/fpv/C5VRX/p4usb/tools/iqcap.py")
+import os, sys, time, importlib.util, math, serial
+spec = importlib.util.spec_from_file_location("iqcap", os.environ.get("IQCAP") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../C5VRX/p4usb/tools/iqcap.py"))
 iqcap = importlib.util.module_from_spec(spec); spec.loader.exec_module(iqcap)
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from analyze import analyze
 
 CHAN, MHZ, GAIN = "165", "5825", int(sys.argv[1])
 steps = [int(x) for x in sys.argv[2:]]
-tx = serial.Serial("/dev/cu.usbmodem11201", 115200, timeout=0.2)
+tx = serial.Serial(os.environ.get("PORT") or sys.exit("set PORT to the C5's serial port"), 115200, timeout=0.2)
 def txc(c):
     tx.write(c.encode() + b"\r\n"); time.sleep(0.15); return tx.read(4096)
 p4 = iqcap.open_console(iqcap.find_port(None))

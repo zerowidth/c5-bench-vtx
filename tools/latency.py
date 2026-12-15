@@ -1,9 +1,9 @@
 """One capture (60 ms) with a TX backoff step fired mid-capture; prints the amplitude envelope around the step."""
-import sys, time, threading, importlib.util, struct, math, serial
-spec = importlib.util.spec_from_file_location("iqcap", "/Users/nathan/Documents/projects/fpv/C5VRX/p4usb/tools/iqcap.py")
+import os, sys, time, threading, importlib.util, struct, math, serial
+spec = importlib.util.spec_from_file_location("iqcap", os.environ.get("IQCAP") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../C5VRX/p4usb/tools/iqcap.py"))
 iqcap = importlib.util.module_from_spec(spec); spec.loader.exec_module(iqcap)
 GAIN, P0, P1 = sys.argv[1:4]
-tx = serial.Serial("/dev/cu.usbmodem11201", 115200, timeout=0.2)
+tx = serial.Serial(os.environ.get("PORT") or sys.exit("set PORT to the C5's serial port"), 115200, timeout=0.2)
 def txc(c): tx.write(c.encode() + b"\r\n"); time.sleep(0.15); tx.read(4096)
 p4 = iqcap.open_console(iqcap.find_port(None)); iqcap.run(p4, "", 3)
 try:

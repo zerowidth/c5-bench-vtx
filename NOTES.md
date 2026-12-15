@@ -2,7 +2,7 @@
 
 How the transmitter came to be, oldest first. The firmware now only has `tx`, `scene`, `tlcal` and `tlset`; the earlier commands below (`wifiscwout`, `ntx`, `ntbounce`, the FM tests) are in the history before the console was trimmed.
 
-Started from ESP-IDF v6.1 `examples/phy/cert_test` built for esp32c5 (console on USB-Serial/JTAG). Test board: MAC 10:bd:a3:c7:fa:48, `/dev/cu.usbmodem11201`.
+Started from ESP-IDF v6.1 `examples/phy/cert_test` built for esp32c5 (console on USB-Serial/JTAG).
 
 - `wifiscwout -e 1 -c <chan> -p <backoff>` starts a CW tone via `esp_phy_wifi_tx_tone` (librftest.a), `-e 0` stops. Backoff unit is 0.25 dB.
 - 5 GHz channels (36, 165) are accepted; the 2.4 GHz-only doc range (1~14) is not enforced.

@@ -1,14 +1,14 @@
 """Run ntanim on the test C5 and grab three JPEGs from the P4 decoder (tuned to 5825 MHz) to show motion; restores 5769.
 usage: p4anim.py OUT_PREFIX BACKOFF [frames=24]"""
-import sys, time, re, base64, importlib.util, serial
-spec = importlib.util.spec_from_file_location("iqcap", "/Users/nathan/Documents/projects/fpv/C5VRX/p4usb/tools/iqcap.py")
+import os, sys, time, re, base64, importlib.util, serial
+spec = importlib.util.spec_from_file_location("iqcap", os.environ.get("IQCAP") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../C5VRX/p4usb/tools/iqcap.py"))
 iqcap = importlib.util.module_from_spec(spec); spec.loader.exec_module(iqcap)
 pre, backoff = sys.argv[1], int(sys.argv[2])
 nf = sys.argv[3] if len(sys.argv) > 3 else "24"
-tx = serial.Serial("/dev/cu.usbmodem11201", 115200, timeout=0.2)
+tx = serial.Serial(os.environ.get("PORT") or sys.exit("set PORT to the C5's serial port"), 115200, timeout=0.2)
 def txc(c, wait=0.15):
     tx.write(c.encode() + b"\r\n"); time.sleep(wait); return tx.read(4096).decode(errors="replace")
-p4 = iqcap.open_console(iqcap.find_port("/dev/cu.usbmodemE8F60AE52E3D1")); iqcap.run(p4, "", 3)
+p4 = iqcap.open_console(iqcap.find_port(os.environ.get("P4_PORT"))); iqcap.run(p4, "", 3)
 try:
     txc("wifiscwout -e 1 -c 165 -p %d" % backoff)
     print(iqcap.run(p4, "decode on 5825", 30).strip()[-120:])
