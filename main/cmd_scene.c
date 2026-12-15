@@ -296,10 +296,16 @@ void register_scene_cmd(void)
 {
     bc_load();
     static const esp_console_cmd_t cmds[] = {
-        { .command = "tlcal", .help = "tlcal [halves]", .func = cmd_tlcal },
-        { .command = "tlset", .help = "tlset [hl gap dw base wpi burst]", .func = cmd_tlset },
-        { .command = "scene", .help = "scene <ms> [first frame]", .func = cmd_scene },
-        { .command = "tx", .help = "tx [on|off] [channel: R1, F4, ... or MHz] [backoff 20-80, under 20 needs 'force'] [force]", .func = cmd_tx },
+        { .command = "tx", .hint = "[on|off] [channel] [backoff] [force]",
+          .help = "Broadcast the test scene in the background; returns at once. Channel is R1, F4, ... or MHz. Backoff is "
+                  "20 to 80 in 0.25 dB steps (default 60); under 20 needs 'force'. Settings and on/off survive a reboot. "
+                  "With no arguments, shows the state.", .func = cmd_tx },
+        { .command = "scene", .hint = "[ms=5000] [first frame]",
+          .help = "Play the scene in the foreground on tx's channel for ms (console blocked), then print frame timing. "
+                  "tx must be off.", .func = cmd_scene },
+        { .command = "tlcal", .hint = "[halves]", .help = "Time the tile player against the cycle counter.", .func = cmd_tlcal },
+        { .command = "tlset", .hint = "[hl gap dw base wpi burst]",
+          .help = "Show or set the timing model the scene is built from; the next tx or scene rebuilds it.", .func = cmd_tlset },
     };
     for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));
     xTaskCreate(bc_task, "bc", 6144, NULL, 1, &bc.task);
