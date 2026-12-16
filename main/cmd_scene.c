@@ -91,10 +91,11 @@ static void shift_scene(int dq)
 static char line[128];
 static int line_n;
 
-// Echoes straight into the USB FIFO, so it works with interrupts off.
+// Echoes straight into the USB FIFO, so it works with interrupts off. The FIFO is busy until the host takes each
+// write, so callers echo a whole batch at once.
 static void echo(const char *t, int n)
 {
-    if (usb_serial_jtag_ll_txfifo_writable()) {
+    if (n && usb_serial_jtag_ll_txfifo_writable()) {
         usb_serial_jtag_ll_write_txfifo((const uint8_t *)t, n);
         usb_serial_jtag_ll_txfifo_flush();
     }
@@ -114,21 +115,23 @@ static void wait_console(void)
 static bool take_input(void)
 {
     uint8_t buf[64];
-    int n = usb_serial_jtag_ll_read_rxfifo(buf, sizeof buf);
-    for (int i = 0; i < n; i++) {
+    char out[64 * 3];
+    int n = usb_serial_jtag_ll_read_rxfifo(buf, sizeof buf), k = 0;
+    bool done = false;
+    for (int i = 0; i < n && !done; i++) {
         if (buf[i] == '\r' || buf[i] == '\n') {
-            echo("\r\n", 2);
-            if (line_n) return true;
-            echo("vtx> ", 5);
+            k += sprintf(out + k, "\r\n%s", line_n ? "" : "vtx> ");
+            done = line_n;
         } else if ((buf[i] == 8 || buf[i] == 127) && line_n) {
             line_n--;
-            echo("\b \b", 3);
+            k += sprintf(out + k, "\b \b");
         } else if (buf[i] >= ' ' && line_n < (int)sizeof line - 1) {
             line[line_n++] = buf[i];
-            echo((const char *)&buf[i], 1);
+            out[k++] = buf[i];
         }
     }
-    return false;
+    echo(out, k);
+    return done;
 }
 
 // Play frames f0.. with interrupts off until nf frames (nf < 0: no limit) or, with stop_on_input, a whole line typed
