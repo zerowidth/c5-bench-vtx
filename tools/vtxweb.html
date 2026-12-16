@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C5 bench VTX</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --line: #e2e5ea; --text: #1b1f24; --muted: #646d78;
+    --accent: #2563eb; --accent-soft: #e6eefe; --ok: #15803d; --warn: #b45309; --hot: #b91c1c;
+    --on: #16a34a; --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418; --panel: #1a1e24; --line: #2c323b; --text: #e6e9ed; --muted: #949ca7;
+      --accent: #6aa0ff; --accent-soft: #1f2d48; --ok: #4ade80; --warn: #fbbf24; --hot: #f87171; --on: #22c55e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  h2 { font-size: 13px; margin: 0 0 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .link { display: inline-flex; align-items: center; gap: 6px; font: 12px var(--mono); color: var(--muted);
+          border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; background: var(--panel); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .link.up .dot { background: var(--ok); }
+  .link.down { color: var(--hot); border-color: var(--hot); }
+  .link.down .dot { background: var(--hot); }
+  .spacer { flex: 1; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+
+  #power-btn { font: inherit; font-weight: 650; font-size: 15px; border-radius: 999px; padding: 9px 20px 9px 14px;
+               border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer;
+               display: inline-flex; align-items: center; gap: 10px; }
+  #power-btn .sw { width: 34px; height: 20px; border-radius: 999px; background: var(--line); position: relative; transition: background .15s; }
+  #power-btn .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+                          background: #fff; transition: left .15s; box-shadow: 0 1px 2px #0003; }
+  #power-btn.on { border-color: var(--on); }
+  #power-btn.on .sw { background: var(--on); }
+  #power-btn.on .sw::after { left: 16px; }
+  #power-btn:disabled { opacity: .5; cursor: default; }
+
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 720px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+  .tile .label { font-size: 12px; color: var(--muted); }
+  .tile .big { font-size: 26px; font-weight: 650; margin: 2px 0; font-variant-numeric: tabular-nums; }
+  .tile .small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .big.on { color: var(--on); }
+  .big.warm { color: var(--warn); }
+  .big.hot { color: var(--hot); }
+
+  table.grid { border-collapse: separate; border-spacing: 4px; width: 100%; margin: -4px; }
+  .grid th { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .grid th.band { text-align: left; white-space: nowrap; padding-right: 6px; }
+  .grid th.band b { color: var(--text); font-size: 14px; margin-right: 4px; }
+  .grid button { width: 100%; font: 12px var(--mono); padding: 7px 0; border-radius: 6px; cursor: pointer;
+                 border: 1px solid var(--line); background: var(--bg); color: var(--text); font-variant-numeric: tabular-nums; }
+  .grid button:hover { border-color: var(--accent); }
+  .grid button.cur { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  input[type=number], input[type=text] { font: 13px var(--mono); padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line);
+                                         background: var(--bg); color: var(--text); }
+  button.plain { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line);
+                 background: var(--bg); color: var(--text); cursor: pointer; }
+  button.plain:hover { border-color: var(--accent); }
+  button.plain.cur { border-color: var(--accent); background: var(--accent-soft); }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
+  .power-read { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .power-read span { font-size: 13px; color: var(--muted); font-weight: 400; margin-left: 6px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 10px 0 2px; }
+  .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+
+  #log { font: 12px/1.45 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+         height: 190px; overflow: auto; padding: 8px 10px; margin: 0; white-space: pre-wrap; }
+  #log .cmd { color: var(--accent); }
+  #log .err { color: var(--hot); }
+  #console-form { display: flex; gap: 8px; margin-top: 8px; }
+  #console-form input { flex: 1; }
+  body.stale .tiles, body.stale .grid, body.stale #presets, body.stale input[type=range] { opacity: .45; }
+  footer { font-size: 12px; color: var(--muted); text-align: right; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>C5 bench VTX</h1>
+    <span id="link" class="link"><span class="dot"></span><span id="link-text">connecting</span></span>
+    <span class="spacer"></span>
+    <button id="power-btn" disabled><span class="sw"></span><span id="power-label">Broadcast</span></button>
+  </header>
+
+  <section class="tiles">
+    <div class="panel tile"><div class="label">Broadcast</div><div class="big" id="t-state">–</div><div class="small" id="t-state2">&nbsp;</div></div>
+    <div class="panel tile"><div class="label">Channel</div><div class="big" id="t-chan">–</div><div class="small" id="t-chan2">&nbsp;</div></div>
+    <div class="panel tile"><div class="label">Output (estimate)</div><div class="big" id="t-pow">–</div><div class="small" id="t-pow2">&nbsp;</div></div>
+    <div class="panel tile"><div class="label">Chip temperature</div><div class="big" id="t-temp">–</div><div class="small" id="t-temp2">&nbsp;</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>Channel</h2>
+    <table class="grid" id="grid"></table>
+    <form class="row" id="mhz-form">
+      <label for="mhz">Any frequency</label>
+      <input type="number" id="mhz" min="5150" max="5950" step="1" placeholder="5745" style="width: 90px"> MHz
+      <button class="plain" type="submit">Tune</button>
+    </form>
+  </section>
+
+  <section class="two">
+    <div class="panel">
+      <h2>Power</h2>
+      <div class="power-read" id="p-read">–</div>
+      <input type="range" id="backoff" min="20" max="80" step="1" dir="rtl" aria-label="Backoff">
+      <div class="ends"><span>backoff 80, 0.6 mW</span><span>backoff 20, 20 mW</span></div>
+      <div class="row" id="presets"></div>
+      <p class="note">Estimated from the datasheet's 18 dBm at backoff 0; not measured. Below 20 needs <code>force</code> in the console, because the C5 overheats.</p>
+    </div>
+    <div class="panel">
+      <h2>Console</h2>
+      <pre id="log"></pre>
+      <form id="console-form"><input type="text" id="console" placeholder="help" autocomplete="off" spellcheck="false" maxlength="60"><button class="plain" type="submit">Send</button></form>
+    </div>
+  </section>
+
+  <footer id="foot">&nbsp;</footer>
+</main>
+<script>
+const BANDS = {
+  A: ["Boscam A", [5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725]],
+  B: ["Boscam B", [5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866]],
+  E: ["Boscam E", [5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945]],
+  F: ["Fatshark", [5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880]],
+  R: ["Raceband", [5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917]],
+  L: ["Lowband", [5362, 5399, 5436, 5473, 5510, 5547, 5584, 5621]],
+};
+const $ = id => document.getElementById(id);
+const mw = b => Math.pow(10, (18 - b / 4) / 10);
+const fmtMw = v => v >= 10 ? v.toFixed(0) : v.toFixed(1);
+let st = null, busy = false, dragging = false;
+
+// Channel grid
+const grid = $("grid");
+grid.innerHTML = "<tr><th></th>" + [1, 2, 3, 4, 5, 6, 7, 8].map(n => `<th>${n}</th>`).join("") + "</tr>" +
+  Object.entries(BANDS).map(([b, [name, fs]]) =>
+    `<tr><th class="band"><b>${b}</b>${name}</th>` +
+    fs.map((f, i) => `<td><button data-ch="${b}${i + 1}" data-mhz="${f}" title="${b}${i + 1}, ${f} MHz">${f}</button></td>`).join("") +
+    "</tr>").join("");
+grid.addEventListener("click", e => { const t = e.target.closest("button"); if (t) send("tx " + t.dataset.ch); });
+
+$("mhz-form").addEventListener("submit", e => { e.preventDefault(); const v = $("mhz").value; if (v) send("tx " + v); });
+
+// Power
+const slider = $("backoff");
+const presets = [80, 70, 60, 40, 20];
+$("presets").innerHTML = presets.map(b => `<button class="plain" type="button" data-b="${b}">${fmtMw(mw(b))} mW</button>`).join("");
+$("presets").addEventListener("click", e => { const t = e.target.closest("button"); if (t) setBackoff(+t.dataset.b); });
+const showPower = b => { $("p-read").innerHTML = `${fmtMw(mw(b))} mW<span>backoff ${b}, ${(18 - b / 4).toFixed(1)} dBm</span>`; };
+slider.addEventListener("input", () => { dragging = true; showPower(+slider.value); });
+slider.addEventListener("change", () => { dragging = false; setBackoff(+slider.value); });
+// tx needs a channel before the backoff; take it when the command runs, after any queued channel change
+function setBackoff(b) { send(() => st && `tx ${st.mhz} ${b}`); }
+
+$("power-btn").addEventListener("click", () => { if (st) send(st.on ? "tx off" : "tx on"); });
+
+// Console
+const log = $("log");
+function logLine(text, cls) {
+  const el = document.createElement("span");
+  if (cls) el.className = cls;
+  el.textContent = text.endsWith("\n") ? text : text + "\n";
+  log.append(el);
+  log.scrollTop = log.scrollHeight;
+}
+$("console-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const v = $("console").value.trim();
+  if (v) { send(v); $("console").value = ""; }
+});
+
+async function call(url, body) {
+  let r;
+  try {
+    r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd: body }) } : {});
+  } catch (e) {
+    throw new Error("server not running");
+  }
+  const j = await r.json();
+  if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { device: j.device });
+  return j;
+}
+
+// Commands run one at a time, in click order.
+let queue = Promise.resolve();
+function send(cmd) {
+  queue = queue.then(() => run(typeof cmd === "function" ? cmd() : cmd));
+}
+
+async function run(cmd) {
+  if (!cmd) return;
+  busy = true;
+  logLine("vtx> " + cmd, "cmd");
+  try {
+    const j = await call("/api/cmd", cmd);
+    if (j.out.trim()) logLine(j.out.trimEnd());
+    link(true, j.device);
+    if (j.status) render(j.status);
+  } catch (e) {
+    logLine(e.message, "err");
+    link(false, e.device, e.message);
+  }
+  busy = false;
+}
+
+async function poll() {
+  if (busy || document.hidden) return;
+  try {
+    const j = await call("/api/status");
+    link(true, j.device);
+    if (j.status) render(j.status);
+  } catch (e) {
+    link(false, e.device, e.message);
+  }
+}
+
+function link(up, device, err) {
+  $("link").className = "link " + (up ? "up" : "down");
+  $("link-text").textContent = up ? (device || "connected") : (err || "disconnected");
+  $("power-btn").disabled = !up;
+  document.body.classList.toggle("stale", !up);
+}
+
+function render(s) {
+  st = s;
+  const btn = $("power-btn");
+  btn.classList.toggle("on", s.on);
+  $("power-label").textContent = s.on ? "Broadcasting" : "Off";
+
+  $("t-state").textContent = s.on ? "On" : "Off";
+  $("t-state").className = "big" + (s.on ? " on" : "");
+  $("t-state2").textContent = s.on ? `${s.on_for}, ${s.frames.toLocaleString()} frames, ${s.late} late` : "not transmitting";
+
+  $("t-chan").textContent = s.names ? s.names : `${s.mhz}`;
+  $("t-chan2").textContent = s.names ? `${s.mhz} MHz` : "MHz, no band channel";
+
+  $("t-pow").textContent = `${fmtMw(s.mw)} mW`;
+  $("t-pow2").textContent = `backoff ${s.backoff}`;
+
+  if (s.temp !== undefined) {
+    $("t-temp").textContent = `${s.temp} °C`;
+    $("t-temp").className = "big" + (s.temp >= 85 ? " hot" : s.temp >= 70 ? " warm" : "");
+  }
+  $("t-temp2").textContent = `up ${s.up}, ${s.heap_kb} KB free`;
+
+  grid.querySelectorAll("button").forEach(b => b.classList.toggle("cur", +b.dataset.mhz === s.mhz));
+  if (!dragging) { slider.value = s.backoff; showPower(s.backoff); }
+  $("presets").querySelectorAll("button").forEach(b => b.classList.toggle("cur", +b.dataset.b === s.backoff));
+  $("foot").textContent = `MAC ${s.mac}`;
+}
+
+poll();
+setInterval(poll, 2000);
+document.addEventListener("visibilitychange", poll);
+</script>
+</body>
+</html>

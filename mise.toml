@@ -21,3 +21,7 @@ run = 'port=$(~/.espressif/tools/python/v6.1/venv/bin/python tools/port.py) || e
 [tasks.gif]
 description = "Render docs/scene.gif from the scene code (needs a C compiler and pillow)"
 run = "python3 tools/scene_gif.py"
+
+[tasks.web]
+description = "Serve a control page for the C5 at http://localhost:8058/ (add --fake to try it without a board)"
+run = "~/.espressif/tools/python/v6.1/venv/bin/python tools/vtxweb.py"

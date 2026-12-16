@@ -21,10 +21,15 @@ Any ESP32-C5 board with USB (tested on a Seeed XIAO ESP32-C5) and a 5.8 GHz ante
 mise run build     # build the firmware
 mise run flash     # build and flash the C5
 mise run console   # open the console in picocom (Ctrl-A Ctrl-X to quit)
+mise run web       # control page at http://localhost:8058/
 mise run gif       # regenerate docs/scene.gif after changing the scene
 ```
 
-`flash` and `console` use the only ESP USB-serial port attached. With more than one ESP board on the bench they refuse to guess: set `PORT=/dev/cu.usbmodemXXXX`, or keep it in an untracked `mise.local.toml` under `[env]`.
+`flash`, `console` and `web` use the only ESP USB-serial port attached. With more than one ESP board on the bench they refuse to guess: set `PORT=/dev/cu.usbmodemXXXX`, or keep it in an untracked `mise.local.toml` under `[env]`.
+
+## Web control
+
+`mise run web` serves a page for the C5 on localhost: broadcast on/off, a band and channel grid, power, chip temperature, and a console line for anything else. It holds the serial port while it runs, so close it before `flash` or `console`. `mise run web -- --fake` simulates a C5 for working on the page without a board.
 
 ## Console
 
