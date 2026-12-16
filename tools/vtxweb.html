@@ -191,9 +191,8 @@ class SerialBoard {
   constructor(port) { this.port = port; this.buf = ""; this.wake = null; }
   get label() { return "C5 on USB"; }
   async open() {
+    // Leave DTR and RTS as opened: clearing them one at a time passes through the C5's reset state.
     await this.port.open({ baudRate: 115200 });
-    // RTS high with DTR low resets the C5
-    await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }).catch(() => {});
     this.reader = this.port.readable.pipeThrough(new TextDecoderStream()).getReader();
     this.writer = this.port.writable.getWriter();
     this.closed = this.readLoop();
@@ -284,7 +283,7 @@ class FakeBoard {
 }
 
 function parseStatus(text) {
-  const m = text.match(/^broadcast  (on|off)/m);
+  const m = text.match(/broadcast  (on|off)/);
   if (!m) return null;
   const s = { on: m[1] === "on" };
   const pats = { on_for: /on for (\S+),/, frames: /(\d+) frames/, late: /(\d+) late/, names: /^channel    ([A-Z0-9/]+), /m,
