@@ -23,5 +23,5 @@ description = "Render docs/scene.gif from the scene code (needs a C compiler and
 run = "python3 tools/scene_gif.py"
 
 [tasks.web]
-description = "Serve a control page for the C5 at http://localhost:8058/ (add --fake to try it without a board)"
-run = "~/.espressif/tools/python/v6.1/venv/bin/python tools/vtxweb.py"
+description = "Open the C5's control page in Chrome (it talks to the C5 over Web Serial)"
+run = "open -a 'Google Chrome' tools/vtxweb.html"
