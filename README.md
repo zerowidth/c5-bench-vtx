@@ -31,7 +31,7 @@ mise run gif       # regenerate docs/scene.gif after changing the scene
 
 ## Web control
 
-`tools/vtxweb.html` controls the C5 from Chrome or Edge over Web Serial, with no server: broadcast on/off, a band and channel grid, power, chip temperature, and a console line for anything else. Open it straight from disk (`mise run web`) and click Connect C5; it reconnects by itself after that. It holds the serial port while connected, so click the port chip to release it before `flash` or `console`. Add `?fake` to the URL to try the page with a simulated C5.
+`tools/vtxweb.html` controls the C5 from Chrome or Edge over Web Serial, with no server: broadcast on/off, a band and channel grid, power, chip temperature, and a console line for anything else. Open it straight from disk (`mise run web`) and click Connect C5. It keeps the port only if the board answers like a bench VTX, and only while the tab is in view, so other tools can flash boards while it's in the background. Click the port chip to release it before `flash` or `console`. Add `?fake` to the URL to try the page with a simulated C5.
 
 ## Console
 

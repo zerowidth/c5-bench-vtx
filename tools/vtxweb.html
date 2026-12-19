@@ -296,18 +296,28 @@ function parseStatus(text) {
 }
 
 let board = null;
+// The port picked in this visit. Only it is ever reopened, so the page never holds another board's port.
+let picked = null;
 
 async function connect(port) {
   const b = port ? new SerialBoard(port) : new FakeBoard();
   try {
     await b.open();
   } catch (e) {
-    link(false, `can't open the C5: ${e.message}`);
+    link(false, `can't open the port: ${e.message}`);
+    return;
+  }
+  // Every Espressif USB-JTAG board has the same IDs, so check it answers like a bench VTX before keeping it.
+  const s = await b.run("status", 1500).then(parseStatus, () => null);
+  if (!s) {
+    await b.close();
+    picked = null;
+    link(false, "not a bench VTX; port released");
     return;
   }
   board = b;
   link(true);
-  poll();
+  render(s);
 }
 
 async function release(msg) {
@@ -318,12 +328,22 @@ async function release(msg) {
 }
 
 $("link").addEventListener("click", async () => {
-  if (board) return release();
+  if (board) { picked = null; return release(); }
   if (!("serial" in navigator)) return;
   try {
-    // 303a:1001 is the C5's USB-serial-JTAG; the P4's console is 303a:8000
-    await connect(await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a, usbProductId: 0x1001 }] }));
-  } catch (e) { /* chooser cancelled */ }
+    picked = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a, usbProductId: 0x1001 }] });
+  } catch (e) { return; /* chooser cancelled */ }
+  connect(picked);
+});
+
+// Hold the port only while the page is in view, so flashing tools can use it otherwise.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { if (board && picked) release("released while hidden"); }
+  else if (picked && !board) connect(picked);
+});
+window.addEventListener("pagehide", () => { if (board && picked) release(); });
+if ("serial" in navigator) navigator.serial.addEventListener("disconnect", e => {
+  if (e.target === picked) { picked = null; release("C5 unplugged; click to connect"); }
 });
 
 // Commands run one at a time, in click order.
@@ -389,17 +409,9 @@ function render(s) {
 }
 
 setInterval(poll, 2000);
-document.addEventListener("visibilitychange", poll);
 link(false);
-if (new URLSearchParams(location.search).has("fake")) {
-  connect(null);
-} else if (!("serial" in navigator)) {
-  link(false, "needs Chrome or Edge for Web Serial");
-} else {
-  // Reconnect to a C5 this page was already allowed to use, now or when it's plugged back in.
-  navigator.serial.getPorts().then(ps => { if (ps.length === 1 && !board) connect(ps[0]); });
-  navigator.serial.addEventListener("connect", e => { if (!board) connect(e.target); });
-}
+if (new URLSearchParams(location.search).has("fake")) connect(null);
+else if (!("serial" in navigator)) link(false, "needs Chrome or Edge for Web Serial");
 </script>
 </body>
 </html>
