@@ -8,7 +8,7 @@ The scene has colour bars, four boxes moving at different speeds, multiburst (ab
 
 ## Hardware
 
-Any ESP32-C5 board with USB (tested on a Seeed XIAO ESP32-C5) and a 5.8 GHz antenna. The console is the C5's built-in USB-serial-JTAG. A heatsink is recommended.
+Any ESP32-C5 board with USB (tested on a Seeed XIAO ESP32-C5) and a 5.8 GHz antenna. The console is the C5's built-in USB-serial-JTAG. A heatsink is recommended. The user LED (GPIO 27 on the XIAO, set in menuconfig under Bench VTX) stays lit while powered and blinks about once a second while broadcasting.
 
 ![A Seeed ESP32-C5 with antenna](docs/c5-bench-vtx.jpg)
 

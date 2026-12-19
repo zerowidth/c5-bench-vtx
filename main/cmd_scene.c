@@ -11,9 +11,11 @@
 #include "nvs.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
+#include "driver/gpio.h"
 #include "driver/temperature_sensor.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hal/gpio_ll.h"
 #include "hal/usb_serial_jtag_ll.h"
 #include "driver/usb_serial_jtag.h"
 #include "tile_scene.h"
@@ -134,6 +136,29 @@ static bool take_input(void)
     return done;
 }
 
+#define LED CONFIG_BENCH_VTX_LED_GPIO
+#ifdef CONFIG_BENCH_VTX_LED_ACTIVE_LOW
+#define LED_LIT 0
+#else
+#define LED_LIT 1
+#endif
+
+static void led_init(void)
+{
+#if LED >= 0
+    gpio_reset_pin(LED);
+    gpio_set_direction(LED, GPIO_MODE_OUTPUT);
+#endif
+}
+
+// A bare register write, so it can run between frames with interrupts off.
+static inline void led(bool lit)
+{
+#if LED >= 0
+    gpio_ll_set_level(&GPIO, LED, lit ? LED_LIT : !LED_LIT);
+#endif
+}
+
 // Play frames f0.. with interrupts off until nf frames (nf < 0: no limit) or, with stop_on_input, a whole line typed
 // on the console (left in line[]). Returns the frames played. The tone must be on.
 static int play(int f0, int nf, bool stop_on_input, int *late, uint32_t *work)
@@ -162,6 +187,7 @@ static int play(int f0, int nf, bool stop_on_input, int *late, uint32_t *work)
         while ((int32_t)(esp_cpu_get_cycle_count() - sync) < 1128) {  // 4.7 us
         }
         TONE_A = blank;
+        led(((f0 + i) / 15) & 1);  // about 1 Hz
         if (stop_on_input && usb_serial_jtag_ll_rxfifo_data_available() && take_input()) { i++; break; }
         sc_frame(&scene, f0 + i + 1);
         uint32_t w = esp_cpu_get_cycle_count() - sync;
@@ -248,6 +274,7 @@ static void bc_task(void *arg)
         uint32_t work;
         if (bc.on && !ensure_scene()) bc.on = false;
         if (!bc.on) {
+            led(true);
             if (tone_mhz) { esp_phy_wifi_tx_tone(0, wifi_channel(tone_mhz), 0); tone_mhz = 0; }
             if (!(usb_serial_jtag_ll_rxfifo_data_available() && take_input())) {
                 vTaskDelay(pdMS_TO_TICKS(10));
@@ -380,6 +407,8 @@ static int cmd_scene(int argc, char **argv)
 void register_scene_cmd(void)
 {
     bc_load();
+    led_init();
+    led(true);
     st.on_since = esp_timer_get_time();
     temperature_sensor_config_t tc = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);
     if (temperature_sensor_install(&tc, &tsens) != ESP_OK || temperature_sensor_enable(tsens) != ESP_OK) tsens = NULL;

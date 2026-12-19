@@ -1,5 +1,16 @@
 menu "Bench VTX"
 
+    config BENCH_VTX_LED_GPIO
+        int "Status LED GPIO (-1 for none)"
+        range -1 28
+        default 27
+        help
+            Lit while powered, blinking while broadcasting. 27 is the Seeed XIAO ESP32-C5's user LED.
+
+    config BENCH_VTX_LED_ACTIVE_LOW
+        bool "Status LED lights when its GPIO is low"
+        default y
+
     choice COMMANDS_FORMAT
         prompt "PHY Commands Format"
         default ESP_PHY_NEW_COMMANDS
