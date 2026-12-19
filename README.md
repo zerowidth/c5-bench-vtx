@@ -8,7 +8,9 @@ The scene has colour bars, four boxes moving at different speeds, multiburst (ab
 
 ## Hardware
 
-Any ESP32-C5 board with USB (tested on a Seeed XIAO ESP32-C5) and a 5.8 GHz antenna. The console is the C5's built-in USB-serial-JTAG.
+Any ESP32-C5 board with USB (tested on a Seeed XIAO ESP32-C5) and a 5.8 GHz antenna. The console is the C5's built-in USB-serial-JTAG. A heatsink is recommended.
+
+![A Seeed ESP32-C5 with antenna](docs/c5-bench-vtx.jpg)
 
 ## Setup
 
@@ -47,14 +49,14 @@ Channels are band and number (A, B, E, F, R or L, 1 to 8) or MHz. The optional l
 
 Estimated output, taking backoff 0 as the datasheet's 18 dBm typical for 5 GHz 802.11a (ESP32-C5 datasheet, Table 6-8). Not measured: the CW tone, the scene's NCO amplitude and the board's antenna path can each move it a few dB.
 
-| backoff | dBm | mW |
-| --- | --- | --- |
-| 0 | ~18 | ~60 |
-| 20 | ~13 | ~20 |
-| 40 | ~8 | ~6 |
-| 60 | ~3 | ~2 |
-| 80 (default) | ~-2 | ~0.6 |
- It starts broadcasting as soon as it's powered, on R1 at first. The on/off state, channel and backoff are saved in flash and used after a reboot, so a board left off with `tx off` stays off. The console keeps working while it broadcasts; there's no line editing beyond backspace.
+| backoff                                                                                                                                                                                                                                                                                 | dBm | mW   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | ---- |
+| 0                                                                                                                                                                                                                                                                                       | ~18 | ~60  |
+| 20                                                                                                                                                                                                                                                                                      | ~13 | ~20  |
+| 40                                                                                                                                                                                                                                                                                      | ~8  | ~6   |
+| 60                                                                                                                                                                                                                                                                                      | ~3  | ~2   |
+| 80 (default)                                                                                                                                                                                                                                                                            | ~-2 | ~0.6 |
+| It starts broadcasting as soon as it's powered, on R1 at first. The on/off state, channel and backoff are saved in flash and used after a reboot, so a board left off with `tx off` stays off. The console keeps working while it broadcasts; there's no line editing beyond backspace. |
 
 `help` lists the rest, which are for working on the transmitter: `scene <ms>` plays the scene in the foreground and reports its frame timing, and `tlcal` and `tlset` measure and set the timing model.
 
