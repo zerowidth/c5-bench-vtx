@@ -204,7 +204,7 @@ static struct {
     volatile bool on;  // starts on, so a board broadcasts as soon as it's plugged in
     volatile int mhz, backoff;
     TaskHandle_t task;
-} bc = {.on = true, .mhz = 5658, .backoff = 80};  // R1, the lowest power, about 0.6 mW
+} bc = {.on = true, .mhz = 5658, .backoff = 60};  // R1, about 2 mW
 
 static struct {
     int64_t on_since;  // us, when the current broadcast started
@@ -348,14 +348,11 @@ static int cmd_status(int argc, char **argv)
     return 0;
 }
 
-// tx [on|off] [channel] [backoff] [force]: broadcast the scene in the background. Commands run in the broadcast task
+// tx [on|off] [channel] [backoff]: broadcast the scene in the background. Commands run in the broadcast task
 // between frames, so a command that blocks keeps it off the air.
-enum { MIN_BACKOFF = 20 };
 
 static int cmd_tx(int argc, char **argv)
 {
-    bool force = argc > 1 && !strcasecmp(argv[argc - 1], "force");
-    if (force) argc--;
     int i = 1;
     bool on = bc.on;
     if (i < argc && !strcasecmp(argv[i], "on")) { on = true; i++; }
@@ -369,11 +366,6 @@ static int cmd_tx(int argc, char **argv)
     if (i < argc) {
         int b = atoi(argv[i]);
         if (b < 0 || b > 80) { printf("backoff is 0 to 80 (0.25 dB steps)\n"); return 1; }
-        // a continuous carrier at high power overheats the C5 within a minute
-        if (b < MIN_BACKOFF && !force) {
-            printf("backoff under %d overheats the C5; add 'force' to use it anyway\n", MIN_BACKOFF);
-            return 1;
-        }
         bc.backoff = b;
     }
     if (on && !bc.on) {
@@ -413,9 +405,9 @@ void register_scene_cmd(void)
     temperature_sensor_config_t tc = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);
     if (temperature_sensor_install(&tc, &tsens) != ESP_OK || temperature_sensor_enable(tsens) != ESP_OK) tsens = NULL;
     static const esp_console_cmd_t cmds[] = {
-        { .command = "tx", .hint = "[on|off] [channel] [backoff] [force]",
+        { .command = "tx", .hint = "[on|off] [channel] [backoff]",
           .help = "Broadcast the test scene in the background; returns at once. Channel is R1, F4, ... or MHz. Backoff is "
-                  "20 to 80 in 0.25 dB steps (default 80); under 20 needs 'force'. Settings and on/off survive a reboot. "
+                  "0 (full power) to 80 in 0.25 dB steps (default 60). Settings and on/off survive a reboot. "
                   "With no arguments, shows the status.", .func = cmd_tx },
         { .command = "status", .help = "Show the broadcast state, channel, power, chip temperature and uptime.",
           .func = cmd_status },

@@ -117,10 +117,10 @@
     <div class="panel">
       <h2>Power</h2>
       <div class="power-read" id="p-read">–</div>
-      <input type="range" id="backoff" min="20" max="80" step="1" dir="rtl" aria-label="Backoff">
-      <div class="ends"><span>backoff 80, 0.6 mW</span><span>backoff 20, 20 mW</span></div>
+      <input type="range" id="backoff" min="0" max="80" step="1" dir="rtl" aria-label="Backoff">
+      <div class="ends"><span>backoff 80, 0.6 mW</span><span>backoff 0, 60 mW</span></div>
       <div class="row" id="presets"></div>
-      <p class="note">Estimated from the datasheet's 18 dBm at backoff 0; not measured. Below 20 needs <code>force</code> in the console, because the C5 overheats.</p>
+      <p class="note">Estimated from the datasheet's 18 dBm at backoff 0; not measured. Lower output doesn't mean lower current: backoff 80 has been reported to draw more than 60.</p>
     </div>
     <div class="panel">
       <h2>Console</h2>
@@ -158,7 +158,7 @@ $("mhz-form").addEventListener("submit", e => { e.preventDefault(); const v = $(
 
 // Power
 const slider = $("backoff");
-const presets = [80, 70, 60, 40, 20];
+const presets = [80, 60, 40, 20, 0];
 $("presets").innerHTML = presets.map(b => `<button class="plain" type="button" data-b="${b}">${fmtMw(mw(b))} mW</button>`).join("");
 $("presets").addEventListener("click", e => { const t = e.target.closest("button"); if (t) setBackoff(+t.dataset.b); });
 const showPower = b => { $("p-read").innerHTML = `${fmtMw(mw(b))} mW<span>backoff ${b}, ${(18 - b / 4).toFixed(1)} dBm</span>`; };
@@ -235,7 +235,7 @@ class SerialBoard {
 
 // Answers tx and status the way the firmware does, with a chip that warms while broadcasting. Open the page with ?fake.
 class FakeBoard {
-  constructor() { this.on = true; this.mhz = 5658; this.backoff = 80; this.t0 = this.onSince = Date.now(); this.temp = 40; this.tempAt = Date.now(); }
+  constructor() { this.on = true; this.mhz = 5658; this.backoff = 60; this.t0 = this.onSince = Date.now(); this.temp = 40; this.tempAt = Date.now(); }
   get label() { return "fake C5"; }
   async open() {}
   async close() {}
@@ -261,8 +261,6 @@ class FakeBoard {
     if (args[0] === "status") return this.status();
     if (args[0] !== "tx") return "Unrecognized command\n";
     args.shift();
-    const force = args.at(-1) === "force";
-    if (force) args.pop();
     let on = this.on, mhz = this.mhz, backoff = this.backoff;
     if (args[0] === "on" || args[0] === "off") on = args.shift() === "on";
     if (args.length) {
@@ -274,7 +272,6 @@ class FakeBoard {
     if (args.length) {
       backoff = parseInt(args.shift());
       if (!(backoff >= 0 && backoff <= 80)) return "backoff is 0 to 80 (0.25 dB steps)\n";
-      if (backoff < 20 && !force) return "backoff under 20 overheats the C5; add 'force' to use it anyway\n";
     }
     if (on && !this.on) this.onSince = Date.now();
     Object.assign(this, { on, mhz, backoff });
