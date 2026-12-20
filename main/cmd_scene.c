@@ -4,6 +4,7 @@
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
+#include "esp_attr.h"
 #include "esp_console.h"
 #include "esp_cpu.h"
 #include "esp_phy_cert_test.h"
@@ -43,13 +44,12 @@ static int ensure_scene(void)
     return scene_ok;
 }
 
-// tlcal [halves=4000]: time tl_play over blank lines; the result is the half line length tlset wants
-static int cmd_tlcal(int argc, char **argv)
+// CPU cycles tl_play takes per half line over n blank half lines, or 0 on failure
+static double tl_time(int n)
 {
-    int n = argc > 1 ? atoi(argv[1]) & ~1 : 4000;
-    if (n < 4 || !ensure_scene()) return 1;
+    if (n < 4 || !ensure_scene()) return 0;
     const fam_p **list = malloc((n + 1) * sizeof(*list));
-    if (!list) return 1;
+    if (!list) return 0;
     for (int i = 0; i < n; i++) list[i] = scene.blank_line.h[i & 1];
     list[n] = list[0];
     uint32_t a = TONE_A;
@@ -59,10 +59,36 @@ static int cmd_tlcal(int argc, char **argv)
     uint32_t c1 = esp_cpu_get_cycle_count();
     portENABLE_INTERRUPTS();
     TONE_A = a;
-    vTaskDelay(pdMS_TO_TICKS(50));
-    printf("%d half lines: %u cycles, %.3f a half line\n", n, (unsigned)(c1 - c0), (c1 - c0) / (double)n);
     free(list);
+    return (c1 - c0) / (double)n;
+}
+
+// tlcal [halves=4000]: time tl_play over blank lines; the result is the half line length tlset wants
+static int cmd_tlcal(int argc, char **argv)
+{
+    int n = argc > 1 ? atoi(argv[1]) & ~1 : 4000;
+    double hl = tl_time(n);
+    if (!hl) return 1;
+    vTaskDelay(pdMS_TO_TICKS(50));
+    printf("%d half lines: %.3f cycles a half line\n", n, hl);
     return 0;
+}
+
+// After a power-on reset the radio register writes run about 12% slow until the next software reset, so every
+// frame comes out late. Restart once if the tile player is slow; the flag stops a restart loop.
+static RTC_NOINIT_ATTR uint32_t slow_restart;
+static void fix_slow_boot(void)
+{
+    double hl = tl_time(1000);
+    if (hl < tl_cfg.hl * 1.02) {
+        slow_restart = 0;
+        return;
+    }
+    if (slow_restart != 0x510e) {
+        slow_restart = 0x510e;
+        esp_restart();
+    }
+    printf("tile player still slow after a restart: %.0f cycles a half line, %.0f expected\n", hl, tl_cfg.hl);
 }
 
 // tlset [hl gap dw base wpi burst]: timing calibration and levels; rebuilds the scene on the next run
@@ -401,6 +427,7 @@ void register_scene_cmd(void)
     bc_load();
     led_init();
     led(true);
+    fix_slow_boot();
     st.on_since = esp_timer_get_time();
     temperature_sensor_config_t tc = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);
     if (temperature_sensor_install(&tc, &tsens) != ESP_OK || temperature_sensor_enable(tsens) != ESP_OK) tsens = NULL;
